@@ -116,6 +116,11 @@
           "title": "By",
           "type": "string"
         },
+        "delivered": {
+          "default": false,
+          "title": "Delivered",
+          "type": "boolean"
+        },
         "text": {
           "title": "Text",
           "type": "string"
@@ -897,6 +902,14 @@
             "$ref": "#/$defs/Bounce"
           },
           "title": "Bounces",
+          "type": "array"
+        },
+        "environments": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Environments",
           "type": "array"
         },
         "graph": {
@@ -1853,6 +1866,14 @@
           "title": "Bounces",
           "type": "array"
         },
+        "environments": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Environments",
+          "type": "array"
+        },
         "escalation": {
           "$ref": "#/$defs/Escalation"
         },
@@ -2222,6 +2243,14 @@
             "$ref": "#/$defs/Bounce"
           },
           "title": "Bounces",
+          "type": "array"
+        },
+        "environments": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Environments",
           "type": "array"
         },
         "graph": {
@@ -3373,6 +3402,14 @@
           "title": "Bounces",
           "type": "array"
         },
+        "environments": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Environments",
+          "type": "array"
+        },
         "graph": {
           "anyOf": [
             {
@@ -3431,6 +3468,13 @@
             "$ref": "#/$defs/PullRequest"
           },
           "title": "Pull Requests",
+          "type": "array"
+        },
+        "questions": {
+          "items": {
+            "$ref": "#/$defs/Question"
+          },
+          "title": "Questions",
           "type": "array"
         },
         "repositories": {
@@ -4056,6 +4100,12 @@
     "TranscriptSpec": {
       "additionalProperties": false,
       "properties": {
+        "subagents": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Subagents",
+          "type": "integer"
+        },
         "tool_use": {
           "default": 0.3,
           "maximum": 1,
@@ -4413,6 +4463,14 @@
             }
           ],
           "default": null
+        },
+        "environments": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Environments",
+          "type": "array"
         },
         "graph": {
           "anyOf": [

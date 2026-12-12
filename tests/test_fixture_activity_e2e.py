@@ -44,13 +44,18 @@ RUNNERS = """\
 fixture: 1
 kind: runners
 name: fleet
+hosts:
+  - key: rack
+    name: rack
+    presence: online
+    workspaces: [{workspace_id: box-ws, env_capacity: 4, claim_limit: 2}]
 runners:
   - key: box
     name: box
+    host: rack
     presence: online
     gates: [build]
-    projects: [default]
-    subscriptions: []
+    bindings: [{project: default, workspace: box-ws}]
 """
 
 ACTIVITY = """\
@@ -61,7 +66,13 @@ defaults: {graph: review-gated, project: default, urgency: standard}
 chunks:
   - {key: nr, work: [w1], status: not_ready}
   - {key: rd, work: [w2], status: ready, after: [nr]}
-  - {key: rn, work: [w3], status: running, node: build, runner: box}
+  - key: rn
+    work: [w3]
+    status: running
+    node: build
+    runner: box
+    environments: [proof-env-1, proof-env-2]
+    questions: [{text: 'Resume?', at: -20m, answer: {text: Yes., by: dana, at: -15m, delivered: true}}]
   - {key: ps, work: [w4], status: paused, paused: {at: -1h, by: dana}}
   - key: wq
     work: [w5]
@@ -166,6 +177,11 @@ def test_activity_reads_back_in_each_status_and_a_second_apply_writes_nothing(
         for number in EXPECTED
     } == {number: (status, node) for number, (status, node) in EXPECTED.items()}
     assert found["toy-api#3"]["runner_name"] == "box"
+    resumed = get(target, f"/api/chunks/{found['toy-api#3']['chunk_id']}", tenant)
+    assert [(q["answered"], q["delivered"]) for q in resumed["questions"]] == [(True, True)]
+    assert resumed["route"]["environment_ids"] == ["proof-env-1", "proof-env-2"]
+    routed = found["toy-api#3"]
+    assert (routed["environment_count"], routed["environments_wanted"]) == (2, 2)
     assert found["toy-api#8"]["terminal"] is True
     assert found["toy-api#2"]["blocked"] is not None
     held = invariants(target)

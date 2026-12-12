@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from blizzard_mock.mock_data.domain.facts import FactRow
-from blizzard_mock.mock_data.domain.fixture.activity import ActivityRecords
+from blizzard_mock.mock_data.domain.fixture.activity import ActivityRecords, HeldRunner
 from blizzard_mock.mock_data.domain.fixture.persistence import EntropyNeed, ForgePull, LedgerEntry, StoreInputs
 from tests.test_fixture_activity import NOW, fixture, plan, structure
 
@@ -28,9 +28,10 @@ def inputs(**changes: Any) -> StoreInputs:
     return StoreInputs(**{**defaults, **changes})
 
 
-def compose(chunks: str, **changes: Any) -> list[FactRow]:
+def compose(chunks: str, runners: Mapping[str, HeldRunner] | None = None, **changes: Any) -> list[FactRow]:
     state = inputs(**changes)
-    batch = ActivityRecords().compose(plan(fixture(chunks)).intentions, {}, state)
+    world_changes: dict[str, Any] = {} if runners is None else {"runners": runners}
+    batch = ActivityRecords().compose(plan(fixture(chunks), **world_changes).intentions, {}, state)
     return list(batch.rows)
 
 
@@ -72,6 +73,31 @@ def test_a_running_chunk_holds_a_lease_its_epoch_owner_and_a_live_route_with_a_t
     assert (token["token_hash"], token["seq"]) == ("hash_a", 2)
     assert not table(rows, "route_released")
     assert not table(rows, "transitions")
+
+
+def test_a_chunks_environments_are_its_live_routes_in_order_and_its_wanted_count() -> None:
+    rows = compose(
+        "  - {key: a, work: [i1], status: paused, node: build, runner: box, environments: [e2, e1], "
+        "paused: {at: -1h, by: dana}}\n"
+        "  - {key: b, work: [i2], status: running, node: build, runner: box}\n",
+        runners={"box": HeldRunner(frozenset({"default"}), frozenset(), claim_limits={"box": 2})},
+    )
+    first, second = table(rows, "route_created")
+    assert table(rows, "route_environments") == [
+        {"route_id": first["route_id"], "environment_id": "e2"},
+        {"route_id": first["route_id"], "environment_id": "e1"},
+    ]
+    assert [chunk.get("environments_wanted") for chunk in table(rows, "chunks")] == [2, None]
+    assert (first["workspace_id"], second["workspace_id"]) == ("box", "box")
+
+
+def test_a_hosted_runners_route_is_recorded_in_the_workspace_it_binds_the_project_to() -> None:
+    hosted = HeldRunner(frozenset({"default"}), frozenset(), {"default": "rack-ws"})
+    text = fixture("  - {key: a, work: [i1], status: running, node: build, runner: box, environments: [e1]}\n")
+    intentions = plan(text, runners={"box": hosted}).intentions
+    rows = ActivityRecords().compose(intentions, {}, inputs()).rows
+    [route] = table(list(rows), "route_created")
+    assert route["workspace_id"] == "rack-ws"
 
 
 def test_the_first_visit_away_from_the_entry_node_is_reached_by_a_transition_with_no_origin() -> None:
@@ -192,6 +218,22 @@ def test_questions_and_a_gate_are_written_for_the_waiting_chunk_with_the_chunks_
     assert "approve" in str(gate["choices"])
 
 
+def test_a_running_chunks_delivered_answer_is_delivered_a_second_after_it_is_given() -> None:
+    rows = compose(
+        "  - {key: a, work: [i1], status: running, node: build, runner: box, questions: "
+        "[{text: 'One?', at: -10m, answer: {text: 'Yes', by: dana, at: -5m, delivered: true}}, "
+        "{text: 'Two?', at: -4m, answer: {text: 'No', by: dana, at: -3m}}]}\n"
+    )
+    asked = table(rows, "questions")
+    assert [(q["question"], q["epoch"], q["runner_id"]) for q in asked] == [
+        ("One?", 1, "rn_box"),
+        ("Two?", 1, "rn_box"),
+    ]
+    [delivery] = table(rows, "answer_deliveries")
+    assert delivery["question_id"] == asked[0]["question_id"]
+    assert delivery["delivered_at"] == NOW - timedelta(minutes=5) + timedelta(seconds=1)
+
+
 def test_a_decision_after_history_is_stamped_at_the_arriving_transitions_epoch() -> None:
     rows = compose(
         "  - {key: a, work: [i1], status: waiting_on_human, node: signoff, runner: box, "
@@ -243,7 +285,7 @@ def test_a_chunk_minted_after_its_sources_link_is_moved_before_its_project_when_
 ):
     link = NOW + timedelta(minutes=5)
     created = NOW - 30 * timedelta(minutes=1)
-    changes = {"project_created": {"pj": created}, "source_links": {("pj", "src"): link}}
+    changes: dict[str, Any] = {"project_created": {"pj": created}, "source_links": {("pj", "src"): link}}
     rows = compose(
         "  - {key: a, work: [i1], status: paused, node: build, paused: {at: -10m, by: dana}}\n"
         "  - {key: b, work: [i2], status: ready}\n",

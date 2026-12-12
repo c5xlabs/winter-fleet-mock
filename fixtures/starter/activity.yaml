@@ -39,6 +39,11 @@ chunks:
     status: running
     node: build
     runner: build-box-1
+    questions:                     # answered and delivered: the agent resumed
+      - text: Should the limit apply per API key or per client IP?
+        options: [Per API key, Per client IP]
+        at: -6h30m
+        answer: {text: Per API key, by: dana, at: -6h20m, delivered: true}
     usage:
       - {kind: spawn, node: build, model: claude-sonnet-5-5, input_tokens: 90000, output_tokens: 6000, cost_usd: null}
 
@@ -54,6 +59,7 @@ chunks:
     status: delivering
     node: deliver
     runner: build-box-1
+    environments: [rack-a-env-1, rack-a-env-2]   # a route holding two environments
     pull_requests:
       - {repo: toy-web, branch: perf/responsive-images, state: open, checks: pending,
          title: Serve responsive product images, body: {generate: {paragraphs: 2}}}
@@ -116,7 +122,7 @@ chunks:
         options: [Single instance, Match production]
         at: -30m
     transcript:
-      generate: {turns: 36, tool_use: 0.35}
+      generate: {turns: 36, tool_use: 0.35, subagents: 1}
       then:
         - {role: assistant, text: "I need a decision on the session TTL before I wire the Redis client."}
 

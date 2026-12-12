@@ -20,6 +20,7 @@ from ..models import (
     Chunk,
     Forge,
     GraphDefinition,
+    Host,
     HubItem,
     Issue,
     NeedsHuman,
@@ -38,7 +39,7 @@ from . import delivery
 from .compare import Declared, differences
 from .delivery import DeliveryRefusal, PlannedPull
 from .held import HeldChunk, derive_status
-from .rows import records_runner
+from .rows import environments_of, records_runner
 from .self_runner import (
     SELF,
     HeldMirror,
@@ -53,7 +54,9 @@ from .self_runner import (
     resolve_self,
     sample_rows,
     self_only_fields,
+    session_content,
     session_id_of,
+    session_lost,
 )
 from .snapshot import (
     DEFAULT_GRAPH,
@@ -72,6 +75,7 @@ from .timeline import (
     claimed_shape,
     delivery_instants,
     instant,
+    questions_of,
     status_facts,
     visited_nodes,
 )
@@ -216,6 +220,32 @@ class _World:
             return HeldRunner(frozenset(served), frozenset(declared.gates))
         return self.snapshot.runners.get(key)
 
+    def workspace(self, key: str, project: str) -> str:
+        """The workspace runner ``key`` binds to ``project``, else its key, which a runner registers as its own."""
+        declared = self.declared("runner", key)
+        bound: Mapping[str, str]
+        if isinstance(declared, Runner):
+            bound = {item.project: item.workspace for item in declared.bindings}
+        else:
+            held = self.snapshot.runners.get(key)
+            bound = {} if held is None else held.workspaces
+        return bound.get(project, key)
+
+    def claim_limit(self, key: str, project: str) -> int:
+        """The environments one claim by runner ``key`` may hold: one unless a connected host says otherwise."""
+        declared = self.declared("runner", key)
+        limits: Mapping[str, int] = {}
+        if not isinstance(declared, Runner):
+            held = self.snapshot.runners.get(key)
+            limits = {} if held is None else held.claim_limits
+        elif declared.host is not None:
+            host = self.declared("host", declared.host)
+            if not isinstance(host, Host):
+                limits = self.snapshot.hosts.get(declared.host, {})
+            elif host.presence != "never-connected":
+                limits = {item.workspace_id: item.claim_limit for item in host.workspaces}
+        return limits.get(self.workspace(key, project), 1)
+
     def username(self, key: str) -> str | None:
         declared = self.declared("person", key)
         return declared.username if isinstance(declared, Person) else self.snapshot.people.get(key)
@@ -244,6 +274,20 @@ def _validate_chunk(entry: _Entry) -> None:
                 raise entry.refuse((field, index), f"{field} names {name} more than once")
     if isinstance(chunk, WaitingOnHuman) and chunk.questions and all(item.answer for item in chunk.questions):
         raise entry.refuse(("questions",), "every question is answered, so the hub derives no waiting_on_human")
+    if isinstance(chunk, Running):
+        for position, question in enumerate(chunk.questions):
+            if question.answer is None:
+                raise entry.refuse(("questions", position), "an open question makes the hub derive waiting_on_human")
+    environments = environments_of(chunk)
+    for index, name in enumerate(environments):
+        if name in environments[:index]:
+            raise entry.refuse(("environments", index), f"environments names {name} more than once")
+    if environments and chunk.runner is None:
+        raise entry.refuse(("environments",), "a chunk with no runner holds no route for its environments")
+    if environments and chunk.runner == SELF:
+        raise entry.refuse(
+            ("environments",), "runner self binds one environment per chunk, so its route holds no others"
+        )
     visited = set(visited_nodes(chunk))
     for index, artifact in enumerate(chunk.artifacts):
         if artifact.node not in visited:
@@ -322,9 +366,11 @@ class ActivityHandler:
             return ApplicationPlan((), ())
         graphs = frozenset(_graph_of(entry) for entry in entries)
         references = _references(entries, documents, frozenset(keys))
+        references = replace(references, hosts=_undeclared_hosts(references.runners, declarations))
         world = _World(self._reader.snapshot(graphs, references), declarations)
         snapshot = world.snapshot
         resolved = [self._resolve(entry, world, prefix) for entry in entries]
+        _check_environments(resolved)
         self._check_work(resolved, world)
         resolved = self._check_pulls(resolved, world)
         # A held chunk no apply recorded reads back by its id, so it is renamed to the key declaring it.
@@ -503,6 +549,16 @@ class ActivityHandler:
             if world.repository(name) is None:
                 raise entry.refuse(("repositories", index), f"unresolved repository reference {name}")
         work = self._work(entry, world, sources)
+        if chunk.runner is not None and world.runner(chunk.runner) is not None:
+            limit = world.claim_limit(chunk.runner, project)
+            if len(environments_of(chunk)) > limit:
+                raise entry.refuse(
+                    ("environments",), f"runner {chunk.runner} takes at most {limit} environments in one claim"
+                )
+        if environments_of(chunk) and any(ref.kind == "hub_item" for ref in work):
+            raise entry.refuse(
+                ("environments",), "the hub already minted this hub item's chunk, so its environments cannot be set"
+            )
         for index, name in enumerate(chunk.after):
             if world.declared("chunk", name) is None and name not in snapshot.chunks:
                 raise entry.refuse(("after", index), f"unresolved chunk reference {name}")
@@ -576,6 +632,7 @@ class ActivityHandler:
             mirror,
             self_runner,
             tuple(usage),
+            world.workspace(chunk.runner, project) if environments_of(chunk) and chunk.runner is not None else None,
         )
 
     def _timeline(
@@ -608,12 +665,11 @@ class ActivityHandler:
         for path, at in facts:
             if current is not None and at < current.entered:
                 raise entry.refuse(path, "a status fact cannot be dated before the visit it belongs to")
-        if isinstance(chunk, WaitingOnHuman):
-            for position, question in enumerate(chunk.questions):
-                if question.answer is not None and (
-                    instant(question.answer.at, anchor, ()) < instant(question.at, anchor, ())
-                ):
-                    raise entry.refuse(("questions", position, "answer", "at"), "an answer cannot precede its question")
+        for position, question in enumerate(questions_of(chunk)):
+            if question.answer is not None and (
+                instant(question.answer.at, anchor, ()) < instant(question.at, anchor, ())
+            ):
+                raise entry.refuse(("questions", position, "answer", "at"), "an answer cannot precede its question")
         if isinstance(chunk, Running | Ready) and current is not None and current.owner == HUB:
             raise entry.refuse(
                 ("node",),
@@ -654,12 +710,11 @@ class ActivityHandler:
             wanted.append((("stopped", "by"), chunk.stopped.by))
         if isinstance(chunk, NeedsHuman) and chunk.takeover is not None:
             wanted.append((("takeover", "by"), chunk.takeover.by))
-        if isinstance(chunk, WaitingOnHuman):
-            wanted += [
-                (("questions", position, "answer", "by"), question.answer.by)
-                for position, question in enumerate(chunk.questions)
-                if question.answer is not None
-            ]
+        wanted += [
+            (("questions", position, "answer", "by"), question.answer.by)
+            for position, question in enumerate(questions_of(chunk))
+            if question.answer is not None
+        ]
         usernames: dict[str, str] = {}
         for path, key in wanted:
             username = world.username(key)
@@ -854,6 +909,8 @@ class ActivityHandler:
             "send": tuple(pull for pull in item.pulls if pull.held is None),
             "usage": item.usage,
         }
+        if item.workspace is not None:
+            context["workspace"] = item.workspace
         if hub_item is not None:
             context["hub_item"] = hub_item
         if item.self_runner is not None:
@@ -927,7 +984,9 @@ class ActivityHandler:
             return plan, []
         anchor = datetime.fromisoformat(entry.created_at)
         found = mirror_differences(plan, held, chunk_id=state.chunk_id, anchor=anchor)
-        if plan.transcript is not None and held.session is None:
+        if plan.transcript is not None and session_lost(
+            held.session, session_content(plan.transcript, chunk_id=state.chunk_id, at=anchor)
+        ):
             return replace(plan, write="session"), found
         return (replace(plan, write="ledger") if entry.state == "pending" else None), found
 
@@ -949,11 +1008,26 @@ class _Resolved:
     mirror: MirrorPlan | None = None
     self_runner: SelfRunner | None = None
     usage: tuple[PlannedUsage, ...] = ()
+    #: The workspace a chunk declaring environments records its route in.
+    workspace: str | None = None
 
 
 def _unwritten(chunk: Chunk) -> Intention:
     """A chunk to be written that is not, since what the forge holds of it differs from its declaration."""
     return Intention("chunk", chunk.key, "unreconciled", context={"record": chunk, "unwritten": True})
+
+
+def _check_environments(resolved: Sequence[_Resolved]) -> None:
+    """Refuse an environment another declared chunk's live route already holds in the same workspace."""
+    holders: dict[tuple[str, str], str] = {}
+    for item in resolved:
+        chunk = item.entry.chunk
+        for index, name in enumerate(environments_of(chunk)):
+            other = holders.setdefault((str(item.workspace), name), chunk.key)
+            if other != chunk.key:
+                raise item.entry.refuse(
+                    ("environments", index), f"environment {name} is already held by chunk {other} in {item.workspace}"
+                )
 
 
 def _hold_dependents(resolved: Sequence[_Resolved], intentions: list[Intention], found: list[Difference]) -> None:
@@ -1020,10 +1094,9 @@ def _references(entries: Sequence[_Entry], documents: Sequence[Document], events
         people.update(commit.author for pull in chunk.pull_requests for commit in pull.commits)
         if chunk.runner is not None:
             runners.add(chunk.runner)
-        if isinstance(chunk, WaitingOnHuman):
-            if chunk.decision is not None and chunk.decision.imposed_by is not None:
-                runners.add(chunk.decision.imposed_by)
-            people.update(question.answer.by for question in chunk.questions if question.answer is not None)
+        if isinstance(chunk, WaitingOnHuman) and chunk.decision is not None and chunk.decision.imposed_by is not None:
+            runners.add(chunk.decision.imposed_by)
+        people.update(question.answer.by for question in questions_of(chunk) if question.answer is not None)
         if isinstance(chunk, Paused):
             people.add(chunk.paused.by)
         if isinstance(chunk, Stopped):
@@ -1032,6 +1105,12 @@ def _references(entries: Sequence[_Entry], documents: Sequence[Document], events
             people.add(chunk.takeover.by)
     transcripts = any(entry.chunk.transcript is not None for entry in entries)
     return References(frozenset(chunks), frozenset(work), frozenset(runners), frozenset(people), transcripts, events)
+
+
+def _undeclared_hosts(runners: frozenset[str], declarations: DeclarationView) -> frozenset[str]:
+    declared = (declarations.resolve("runner", key, {}) for key in runners)
+    hosts = {item.host for item in declared if isinstance(item, Runner) and item.host is not None}
+    return frozenset(key for key in hosts if declarations.resolve("host", key, {}) is None)
 
 
 def _graph_of(entry: _Entry) -> str:

@@ -52,6 +52,16 @@ def test_the_hubs_precedence_orders_completed_over_stopped_over_done_over_escala
     assert read({**stopped, "chunk_completed": [{"completed_at": T0}]}) == "done"
 
 
+def test_an_answer_with_a_delivery_row_reads_back_delivered() -> None:
+    asked = {"question_id": "q1", "question": "Q", "options": "[]", "asked_at": T0}
+    answer = {"question_id": "q1", "answer": "A", "answered_by": "dana", "answered_at": T0}
+    rows = {"questions": [asked], "question_answers": [answer]}
+    [held] = held_chunk(CHUNK, rows, NAMES).questions
+    assert held.answer is not None and not held.answer.delivered
+    [held] = held_chunk(CHUNK, {**rows, "answer_deliveries": [{"question_id": "q1"}]}, NAMES).questions
+    assert held.answer is not None and held.answer.delivered
+
+
 def test_a_later_lease_supersedes_an_escalation_and_a_later_pause_fact_lifts_a_pause() -> None:
     rows: dict[str, list[dict[str, Any]]] = {
         "chunk_promoted": [{"promoted_at": T0}],
@@ -96,3 +106,18 @@ def test_the_transitions_read_back_as_the_nodes_visited_and_the_choices_out_of_t
     rows = {"transitions": [move("n1", "n2", 0, "built"), move("n2", "done", 1, "landed")]}
     held = held_chunk(CHUNK, rows, NAMES)
     assert (held.path, held.choices, held.done_from) == (("build", "deliver"), ("built", "landed"), "deliver")
+
+
+def test_the_live_routes_environments_read_back_in_the_order_recorded() -> None:
+    routes = [
+        {"route_id": "rt_old", "runner_id": "rn_1", "seq": 1},
+        {"route_id": "rt_live", "runner_id": "rn_1", "seq": 3},
+    ]
+    environments = [
+        {"id": 3, "route_id": "rt_live", "environment_id": "e1"},
+        {"id": 1, "route_id": "rt_old", "environment_id": "e0"},
+        {"id": 2, "route_id": "rt_live", "environment_id": "e2"},
+    ]
+    rows = {"route_created": routes, "route_released": [{"seq": 2}], "route_environments": environments}
+    assert held_chunk(CHUNK, rows, NAMES).environments == ("e2", "e1")
+    assert held_chunk(CHUNK, {**rows, "route_released": [{"seq": 4}]}, NAMES).environments == ()
