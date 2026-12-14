@@ -65,6 +65,7 @@ class NodeConfig(BaseModel):
     checks: list[str] = Field(default_factory=list[str])
     checks_cwd: str | None = None  # where the runner runs `checks:`
     checks_timeout: int | None = None  # per-check timeout in seconds
+    time_limit_seconds: int | None = None  # wall-clock bound on one attempt, in seconds
     produces: list[ProducesEntry] = Field(default_factory=list[ProducesEntry])
     retries_max: int | None = None
     choices: list[EnvelopeChoice] = Field(default_factory=list[EnvelopeChoice])
