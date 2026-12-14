@@ -3850,6 +3850,19 @@ def test_effective_model_rides_envelope_with_inherited_harnesses(
     assert client.get(f"/api/fleet/chunks/{chunk_id}/envelope").json()["node"]["session_model"] == expected
 
 
+def test_a_seeded_time_limit_rides_the_claim_envelope(client: TestClient) -> None:
+    spec: dict[str, Any] = json.loads(json.dumps(_SESSION_SPEC))
+    spec["nodes"]["build"]["time_limit_seconds"] = 1800
+    resp = client.post("/_seed/chunk", json=spec)
+    assert resp.status_code == 201, resp.text
+    seeded: _SeedResponse = resp.json()
+
+    claim = _claim(client, {"chunk_id": seeded["chunk_id"], "runner_id": "r1"})
+
+    assert claim.status_code == 201, claim.text
+    assert claim.json()["envelope"]["node"]["time_limit_seconds"] == 1800
+
+
 def test_a_node_declaring_no_session_carries_the_pre_144_shape(client: TestClient) -> None:
     # Every scenario written before #144 — no pool, no preference, nothing bounded.
     chunk_id = _seed(client)
@@ -3865,6 +3878,7 @@ def test_a_node_declaring_no_session_carries_the_pre_144_shape(client: TestClien
     assert node["session_harnesses"] == []
     assert node["session_compaction_window"] is None
     assert node["session_rotate"] is None
+    assert node["time_limit_seconds"] is None
 
 
 # --- graph-scoped artifacts --------------------------------------------------

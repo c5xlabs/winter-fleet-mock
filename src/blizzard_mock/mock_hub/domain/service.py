@@ -2848,6 +2848,7 @@ class MockHubService:
                 checks=node.checks,
                 checks_cwd=agent.checks_cwd,
                 checks_timeout=node.checks_timeout,
+                time_limit_seconds=node.time_limit_seconds,
                 produces=[ProducesEntry(name="check-report")]
                 if node.mode == "shell"
                 else [ProducesEntry(name=name) for name in node.produces],
