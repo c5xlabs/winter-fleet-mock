@@ -438,6 +438,7 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
                 "requeues",
                 "resolutions",
                 "restarts",
+                "runner_requeues",
                 "usage",
             }
         ),

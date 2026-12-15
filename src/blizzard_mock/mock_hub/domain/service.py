@@ -144,6 +144,7 @@ RUNNER_LOCALLY_PAUSED = "runner.locally_paused"
 RUNNER_LOCALLY_RESUMED = "runner.locally_resumed"
 USAGE_RECORDED = "usage.recorded"
 EVENT_RECORDED = "event.recorded"
+REQUEUE_NOTED = "requeue.noted"
 EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED = "external_subscription_usage.sampled"
 EXTERNAL_SUBSCRIPTION_USAGE_MISSED = "external_subscription_usage.missed"
 
@@ -1655,8 +1656,8 @@ class MockHubService:
                 return False
             self._state.reported_facts(runner_id).subscription_usage_misses[slug] = self._usage_miss(payload, slug=slug)
             return True
-        # usage.recorded / event.recorded are accepted as no-ops.
-        return kind in (USAGE_RECORDED, EVENT_RECORDED)
+        # usage.recorded / event.recorded / requeue.noted are accepted as no-ops.
+        return kind in (USAGE_RECORDED, EVENT_RECORDED, REQUEUE_NOTED)
 
     # -- completion apply --------------------------------------------------
 
