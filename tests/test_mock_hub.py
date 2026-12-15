@@ -1831,6 +1831,65 @@ def test_a_stopped_chunk_refuses_escalations_and_questions(client: TestClient) -
 # --- /events full fact vocabulary + ack partitioning -------------------------
 
 
+def test_rejected_resume_preserves_the_default_pause_attribution(client: TestClient) -> None:
+    _register(client)
+    assert _push_fact(client, "runner.locally_paused", {"reason": None, "future": 42}, seq=1)["applied"] == [1]
+    ack = _push_fact(client, "runner.locally_resumed", {"by": 17}, seq=2)
+    assert ack["rejected"] == [2]
+    assert ack["high_water"] == 1
+    view = client.get("/api/fleet/runners/r1").json()
+    assert view["locally_paused"] is True
+    assert view["locally_paused_by"] == "operator"
+    assert view["locally_paused_reason"] is None
+
+
+def test_invalid_pause_attribution_does_not_block_a_resume(client: TestClient) -> None:
+    facts = [
+        {"seq": 1, "kind": "runner.locally_paused", "payload": {"by": 17}},
+        {"seq": 2, "kind": "runner.locally_resumed", "payload": {"future": True}},
+    ]
+    response = client.post("/api/fleet/events", json={"runner_id": "r1", "facts": facts})
+    assert response.status_code == 200
+    ack = response.json()
+    assert ack["rejected"] == [1]
+    assert ack["applied"] == [2]
+    assert ack["high_water"] == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("lease.minted", {"chunk_id": "c", "epoch": 1, "route_token": False}),
+        ("escalation.recorded", {"chunk_id": "c", "epoch": 1, "takeover_command": None}),
+        ("question.asked", {"chunk_id": "c", "epoch": 1, "question_id": "q", "question": "?", "session_id": 7}),
+        ("event.recorded", {"kind": "command-failed", "severity": "warning", "message": []}),
+        ("runner.locally_resumed", {"by": None}),
+        ("runner.locally_paused", {"reason": 1}),
+        ("external_subscription_usage.sampled", {"slug": "plan", "name": False}),
+        ("external_subscription_usage.missed", {"slug": "plan", "reason": "timeout", "name": 3}),
+        (
+            "usage.recorded",
+            {
+                "chunk_id": "c",
+                "node_id": "n",
+                "epoch": 1,
+                "kind": "worker",
+                "model": "m",
+                "input_tokens": 1,
+                "output_tokens": 2,
+                "cache_read_tokens": 0,
+                "cache_create_tokens": 0,
+                "cost_usd": "NaN",
+            },
+        ),
+    ],
+)
+def test_invalid_optional_fields_are_rejected(client: TestClient, kind: str, payload: dict[str, object]) -> None:
+    ack = _push_fact(client, kind, payload, seq=1)
+    assert ack["rejected"] == [1]
+    assert ack["high_water"] == 0
+
+
 def test_events_malformed_payloads_do_not_advance_the_fence_or_abort_the_batch(client: TestClient) -> None:
     chunk = _seed(client)
     facts = [

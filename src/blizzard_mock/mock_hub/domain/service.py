@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, TypedDict, cast
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, FiniteFloat, StrictInt, ValidationError
 
 from blizzard_mock.clock import Clock
 from blizzard_mock.ids import HOST_PREFIX, PROJECT_PREFIX, RUNNER_PREFIX, TENANT_PREFIX, mint
@@ -147,26 +147,101 @@ EVENT_RECORDED = "event.recorded"
 EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED = "external_subscription_usage.sampled"
 EXTERNAL_SUBSCRIPTION_USAGE_MISSED = "external_subscription_usage.missed"
 
-# Only required fields: a newer runner may send additional keys. Test exact JSON
-# types so a boolean cannot stand in for an epoch or token count.
-_REQUIRED_FIELDS: dict[str, dict[str, type]] = {
-    LEASE_MINTED: {"chunk_id": str, "epoch": int},
-    ESCALATION_RECORDED: {"chunk_id": str, "epoch": int},
-    QUESTION_ASKED: {"chunk_id": str, "epoch": int, "question_id": str, "question": str},
-    ANSWER_DELIVERED: {"chunk_id": str, "question_id": str},
-    EVENT_RECORDED: {"kind": str, "severity": str},
-    USAGE_RECORDED: {
-        "chunk_id": str,
-        "node_id": str,
-        "epoch": int,
-        "kind": str,
-        "model": str,
-        "input_tokens": int,
-        "output_tokens": int,
-        "cache_read_tokens": int,
-        "cache_create_tokens": int,
-    },
+
+# Validate only fields whose type can reject a fact. Tolerant fields (timestamps,
+# windows, fingerprints and event detail) keep their own fallback semantics.
+class _Mint(BaseModel):
+    chunk_id: str
+    epoch: StrictInt
+    lease_id: str | None = None
+    route_token: str | None = None
+
+
+class _Escalation(_Mint):
+    takeover_command: str = ""
+    wrapped_takeover_command: str = ""
+    cause: str | None = None
+    detail: str | None = None
+
+
+class _Question(_Mint):
+    question_id: str
+    question: str
+    node_id: str | None = None
+    session_id: str | None = None
+    harness_id: str | None = None
+    options: list[str] = Field(default_factory=list[str])
+
+
+class _Answer(BaseModel):
+    chunk_id: str
+    question_id: str
+
+
+class _LocalPause(BaseModel):
+    by: str = "operator"
+    reason: str | None = None
+
+
+class _Event(BaseModel):
+    kind: str
+    severity: str
+    message: str = ""
+    chunk_id: str | None = None
+    lease_id: str | None = None
+    node_name: str | None = None
+
+
+class _Usage(BaseModel):
+    chunk_id: str
+    node_id: str
+    epoch: StrictInt
+    kind: str
+    model: str
+    harness_id: str | None = None
+    harness_version: str | None = None
+    effort: str | None = None
+    input_tokens: StrictInt
+    output_tokens: StrictInt
+    cache_read_tokens: StrictInt
+    cache_create_tokens: StrictInt
+    cost_usd: FiniteFloat | None = None
+    estimated_cost_usd: FiniteFloat | None = None
+
+
+class _Sample(BaseModel):
+    slug: str | None = None
+    name: str | None = None
+
+
+class _Miss(_Sample):
+    reason: str | None = None
+
+
+_FACT_PAYLOADS: dict[str, type[BaseModel]] = {
+    LEASE_MINTED: _Mint,
+    ESCALATION_RECORDED: _Escalation,
+    QUESTION_ASKED: _Question,
+    ANSWER_DELIVERED: _Answer,
+    RUNNER_LOCALLY_PAUSED: _LocalPause,
+    RUNNER_LOCALLY_RESUMED: _LocalPause,
+    USAGE_RECORDED: _Usage,
+    EVENT_RECORDED: _Event,
+    EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED: _Sample,
+    EXTERNAL_SUBSCRIPTION_USAGE_MISSED: _Miss,
 }
+
+
+def _valid_fact_payload(kind: str, payload: dict[str, Any]) -> bool:
+    model = _FACT_PAYLOADS.get(kind)
+    if model is None:
+        return False
+    try:
+        model.model_validate(payload)
+    except ValidationError:
+        return False
+    return True
+
 
 #: The runner a ``conflicting_fact`` lever names when its payload names none — never one this hub added.
 OTHER_RUNNER_ID = "rn_00000000000000000000000000"
@@ -1465,6 +1540,8 @@ class MockHubService:
     def _apply_host_fact(self, row: HostRow, kind: str, payload: dict[str, Any]) -> bool:
         """Store one host usage fact per slug on the host's row; ``False`` for any other kind or a malformed payload."""
         slug = payload.get("slug")
+        if not _valid_fact_payload(kind, payload):
+            return False
         if kind not in (EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED, EXTERNAL_SUBSCRIPTION_USAGE_MISSED):
             return False
         if not isinstance(slug, str) or not slug:
@@ -1574,7 +1651,7 @@ class MockHubService:
         A known kind naming an unknown chunk still counts applied (pinned by
         tests/test_mock_hub.py).
         """
-        if any(type(payload.get(key)) is not expected for key, expected in _REQUIRED_FIELDS.get(kind, {}).items()):
+        if not _valid_fact_payload(kind, payload):
             return False
         if kind == LEASE_MINTED:
             chunk = self._state.get_chunk(payload["chunk_id"])
@@ -1602,8 +1679,8 @@ class MockHubService:
                 self._record_escalation(
                     chunk,
                     epoch=epoch,
-                    takeover_command=str(payload.get("takeover_command", "")),
-                    wrapped_takeover_command=str(payload.get("wrapped_takeover_command", "")),
+                    takeover_command=payload.get("takeover_command", ""),
+                    wrapped_takeover_command=payload.get("wrapped_takeover_command", ""),
                     cause=_optional_text(payload.get("cause")),
                     detail=_optional_text(payload.get("detail")),
                 )
@@ -1611,14 +1688,6 @@ class MockHubService:
         if kind == QUESTION_ASKED:
             question_id = payload["question_id"]
             chunk_id = payload["chunk_id"]
-            raw_options = payload.get("options", [])
-            if not isinstance(raw_options, list):
-                return False
-            options: list[str] = []
-            for option in cast("list[object]", raw_options):
-                if not isinstance(option, str):
-                    return False
-                options.append(option)
             if not question_id or not chunk_id:
                 return False
             asked_on = self._state.get_chunk(chunk_id)
@@ -1638,7 +1707,7 @@ class MockHubService:
                     runner_id=runner_id,
                     epoch=payload["epoch"],
                     question=payload["question"],
-                    options=options,
+                    options=payload.get("options", []),
                     asked_at=self._parse_instant(payload.get("asked_at")).isoformat(),
                 )
             )
@@ -1661,7 +1730,7 @@ class MockHubService:
         if kind == RUNNER_LOCALLY_PAUSED:
             reported = self._state.reported_facts(runner_id)
             reported.locally_paused = True
-            reported.locally_paused_by = str(payload.get("by", "operator"))
+            reported.locally_paused_by = payload.get("by", "operator")
             reported.locally_paused_reason = payload.get("reason")
             return True
         if kind == RUNNER_LOCALLY_RESUMED:
@@ -2550,7 +2619,7 @@ class MockHubService:
             try:
                 parsed = datetime.fromisoformat(value)
                 return parsed.astimezone(UTC) if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
-            except ValueError:
+            except (OverflowError, ValueError):
                 pass
         return self._clock.now()
 
