@@ -14,7 +14,7 @@ import secrets
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, TypedDict, cast
+from typing import Annotated, Any, TypedDict, cast
 
 from pydantic import BaseModel, Field, FiniteFloat, StrictInt, ValidationError
 
@@ -148,11 +148,15 @@ EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED = "external_subscription_usage.sampled"
 EXTERNAL_SUBSCRIPTION_USAGE_MISSED = "external_subscription_usage.missed"
 
 
+_MAX_FACT_INTEGER = 2**31 - 1
+_PayloadInteger = Annotated[StrictInt, Field(ge=-(2**31), le=_MAX_FACT_INTEGER)]
+
+
 # Validate only fields whose type can reject a fact. Tolerant fields (timestamps,
 # windows, fingerprints and event detail) keep their own fallback semantics.
 class _Mint(BaseModel):
     chunk_id: str
-    epoch: StrictInt
+    epoch: _PayloadInteger
     lease_id: str | None = None
     route_token: str | None = None
 
@@ -195,16 +199,16 @@ class _Event(BaseModel):
 class _Usage(BaseModel):
     chunk_id: str
     node_id: str
-    epoch: StrictInt
+    epoch: _PayloadInteger
     kind: str
     model: str
     harness_id: str | None = None
     harness_version: str | None = None
     effort: str | None = None
-    input_tokens: StrictInt
-    output_tokens: StrictInt
-    cache_read_tokens: StrictInt
-    cache_create_tokens: StrictInt
+    input_tokens: _PayloadInteger
+    output_tokens: _PayloadInteger
+    cache_read_tokens: _PayloadInteger
+    cache_create_tokens: _PayloadInteger
     cost_usd: FiniteFloat | None = None
     estimated_cost_usd: FiniteFloat | None = None
 
@@ -1499,6 +1503,9 @@ class MockHubService:
             if seq <= mark:
                 already_applied.append(seq)
                 continue
+            if seq > _MAX_FACT_INTEGER:
+                rejected.append(seq)
+                continue
             kind = str(fact.get("kind", ""))
             raw_payload = fact.get("payload", {})
             if isinstance(raw_payload, dict) and self._apply_fact(runner_id, kind, cast("dict[str, Any]", raw_payload)):
@@ -1524,6 +1531,9 @@ class MockHubService:
             seq = int(fact.get("seq", 0))
             if seq <= mark:
                 already_applied.append(seq)
+                continue
+            if seq > _MAX_FACT_INTEGER:
+                rejected.append(seq)
                 continue
             raw_payload = fact.get("payload")
             payload: dict[str, Any] = cast("dict[str, Any]", raw_payload) if isinstance(raw_payload, dict) else {}

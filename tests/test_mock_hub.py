@@ -2017,6 +2017,42 @@ def test_events_runner_locally_paused_and_resumed_are_runner_scoped(client: Test
     assert view["locally_paused_by"] is None
 
 
+def test_out_of_range_usage_does_not_block_later_facts(client: TestClient) -> None:
+    payload: dict[str, object] = {
+        "chunk_id": "x",
+        "node_id": "x",
+        "kind": "x",
+        "model": "x",
+        "epoch": 1,
+        "input_tokens": 10**30,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_create_tokens": 0,
+    }
+    facts: list[dict[str, object]] = [
+        {"seq": 1, "kind": "usage.recorded", "payload": payload},
+        {"seq": 2, "kind": "runner.locally_resumed", "payload": {}},
+    ]
+    body = {"runner_id": "r1", "facts": facts}
+    response = client.post("/api/fleet/events", json=body)
+    assert response.status_code == 200, response.text
+    ack = response.json()
+    assert ack["rejected"] == [1]
+    assert ack["applied"] == [2]
+    assert ack["high_water"] == 2
+    replay = client.post("/api/fleet/events", json=body).json()
+    assert replay["already_applied"] == [1, 2]
+    assert replay["applied"] == replay["rejected"] == []
+    assert replay["high_water"] == 2
+
+    facts[0] = {"seq": 3, "kind": "usage.recorded", "payload": {**payload, "input_tokens": 2**31 - 1}}
+    facts[1] = {"seq": 2**31, "kind": "runner.locally_paused", "payload": {}}
+    boundary = client.post("/api/fleet/events", json=body).json()
+    assert boundary["applied"] == [3]
+    assert boundary["rejected"] == [2**31]
+    assert boundary["high_water"] == 3
+
+
 def test_events_usage_recorded_is_accepted(client: TestClient) -> None:
     chunk_id = _seed(client)
     _claim_and_fence(client, chunk_id)
