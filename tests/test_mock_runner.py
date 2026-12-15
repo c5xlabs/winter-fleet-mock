@@ -113,6 +113,42 @@ def test_shell_only_peek_still_matches_reachable_agents(stack: tuple[TestClient,
     assert not runner.post(path, json={**filtered, "capabilities": []}).json()["response"]["entries"]
 
 
+@pytest.mark.parametrize("extra", [{}, {"node_id": "future"}])
+def test_shell_mint_ignores_extra_fields_but_enforces_the_fence(
+    stack: tuple[TestClient, TestClient], extra: dict[str, str]
+) -> None:
+    hub, runner = stack
+    node = {"mode": "shell", "checks": [], "choices": [{"name": "pass", "to": "done"}]}
+    chunk = hub.post("/_seed/chunk", json={"entry": "verify", "nodes": {"verify": node}}).json()["chunk_id"]
+    runner.post("/_drive/register", json={"shell_checks": True, "capabilities": []}).raise_for_status()
+    assert runner.post("/_drive/claim", json={"chunk_id": chunk, "shell_checks": True}).json()["claimed"]
+    held = _held(runner, chunk)
+    assert held and held.route_token
+    mint = {
+        "chunk_id": chunk,
+        "epoch": held.epoch + 1,
+        "lease_id": "replacement",
+        "route_token": held.route_token,
+        **extra,
+    }
+    facts = [
+        {"seq": seq, "kind": "lease.minted", "payload": payload}
+        for seq, payload in enumerate(
+            [{**mint, "route_token": "stale"}, {**mint, "lease_id": ""}, {**mint, "epoch": held.epoch}, mint],
+            start=47,
+        )
+    ]
+    response = hub.post("/api/fleet/events", json={"facts": facts})
+    assert response.status_code == 200, response.text
+    ack = response.json()
+    assert ack["rejected"] == [47, 48, 49]
+    assert ack["applied"] == [50]
+    assert ack["high_water"] == 50
+    service = cast("MockHubService", cast(FastAPI, hub.app).state.service)
+    state = service.state.get_chunk(chunk)
+    assert state and state.shell_lease_id == "replacement" and state.latest_epoch == held.epoch + 1
+
+
 def test_shell_revisit_rotates_the_lease_and_fences_report_delivery(stack: tuple[TestClient, TestClient]) -> None:
     hub, runner = stack
     node = {

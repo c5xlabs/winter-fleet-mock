@@ -152,8 +152,7 @@ _MAX_FACT_INTEGER = 2**31 - 1
 _PayloadInteger = Annotated[StrictInt, Field(ge=-(2**31), le=_MAX_FACT_INTEGER)]
 
 
-# Validate only fields whose type can reject a fact. Tolerant fields (timestamps,
-# windows, fingerprints and event detail) keep their own fallback semantics.
+# Tolerant fields stay opaque until their readers apply their own fallback rules.
 class _Mint(BaseModel):
     chunk_id: str
     epoch: _PayloadInteger
@@ -175,6 +174,7 @@ class _Question(_Mint):
     session_id: str | None = None
     harness_id: str | None = None
     options: list[str] = Field(default_factory=list[str])
+    asked_at: object = None
 
 
 class _Answer(BaseModel):
@@ -213,12 +213,19 @@ class _Usage(BaseModel):
     estimated_cost_usd: FiniteFloat | None = None
 
 
-class _Sample(BaseModel):
+class _Subscription(BaseModel):
     slug: str | None = None
     name: str | None = None
 
 
-class _Miss(_Sample):
+class _Sample(_Subscription):
+    sampled_at: object = None
+    windows: object = None
+    fingerprint: object = None
+
+
+class _Miss(_Subscription):
+    missed_at: object = None
     reason: str | None = None
 
 
@@ -236,15 +243,15 @@ _FACT_PAYLOADS: dict[str, type[BaseModel]] = {
 }
 
 
-def _valid_fact_payload(kind: str, payload: dict[str, Any]) -> bool:
+def _fact_payload(kind: str, raw: object) -> dict[str, Any] | None:
+    """Only the kind's declared fields may influence admission or writes."""
     model = _FACT_PAYLOADS.get(kind)
     if model is None:
-        return False
+        return None
     try:
-        model.model_validate(payload)
+        return model.model_validate(raw).model_dump()
     except ValidationError:
-        return False
-    return True
+        return None
 
 
 #: The runner a ``conflicting_fact`` lever names when its payload names none — never one this hub added.
@@ -1507,8 +1514,8 @@ class MockHubService:
                 rejected.append(seq)
                 continue
             kind = str(fact.get("kind", ""))
-            raw_payload = fact.get("payload", {})
-            if isinstance(raw_payload, dict) and self._apply_fact(runner_id, kind, cast("dict[str, Any]", raw_payload)):
+            payload = _fact_payload(kind, fact.get("payload", {}))
+            if payload is not None and self._apply_fact(runner_id, kind, payload):
                 applied.append(seq)
                 mark = max(mark, seq)
             else:
@@ -1535,9 +1542,9 @@ class MockHubService:
             if seq > _MAX_FACT_INTEGER:
                 rejected.append(seq)
                 continue
-            raw_payload = fact.get("payload")
-            payload: dict[str, Any] = cast("dict[str, Any]", raw_payload) if isinstance(raw_payload, dict) else {}
-            if self._apply_host_fact(row, str(fact.get("kind", "")), payload):
+            kind = str(fact.get("kind", ""))
+            payload = _fact_payload(kind, fact.get("payload", {}))
+            if payload is not None and self._apply_host_fact(row, kind, payload):
                 applied.append(seq)
                 mark = seq
             else:
@@ -1550,8 +1557,6 @@ class MockHubService:
     def _apply_host_fact(self, row: HostRow, kind: str, payload: dict[str, Any]) -> bool:
         """Store one host usage fact per slug on the host's row; ``False`` for any other kind or a malformed payload."""
         slug = payload.get("slug")
-        if not _valid_fact_payload(kind, payload):
-            return False
         if kind not in (EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED, EXTERNAL_SUBSCRIPTION_USAGE_MISSED):
             return False
         if not isinstance(slug, str) or not slug:
@@ -1661,8 +1666,6 @@ class MockHubService:
         A known kind naming an unknown chunk still counts applied (pinned by
         tests/test_mock_hub.py).
         """
-        if not _valid_fact_payload(kind, payload):
-            return False
         if kind == LEASE_MINTED:
             chunk = self._state.get_chunk(payload["chunk_id"])
             if chunk is not None:
@@ -1673,7 +1676,6 @@ class MockHubService:
                         or chunk.route_runner_id != runner_id
                         or payload.get("route_token") != chunk.live_route_token
                         or not lease_id
-                        or payload.get("node_id", chunk.current_node_id) != chunk.current_node_id
                         or payload["epoch"] <= chunk.latest_epoch
                     ):
                         return False
