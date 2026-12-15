@@ -651,6 +651,14 @@ def test_every_mirrored_wire_body_is_mapped_to_a_real_schema() -> None:
     assert set(_deps_mirror_bodies()) == set(_MIRRORED_BODIES)
 
 
+def _body_variants(schemas: dict[str, Any], name: str) -> list[str]:
+    schema = schemas[name]
+    members = schema.get("anyOf") or schema.get("oneOf")
+    if not members:
+        return [name]
+    return [variant for member in members for variant in _body_variants(schemas, member["$ref"].split("/")[-1])]
+
+
 @needs_blizzard
 @pytest.mark.parametrize("name", sorted(_MIRRORED_BODIES))
 def test_transcript_body_field_set_agrees_with_the_real_schema(name: str) -> None:
@@ -659,10 +667,13 @@ def test_transcript_body_field_set_agrees_with_the_real_schema(name: str) -> Non
     schema_name, omitted = _MIRRORED_BODIES[name]
     schemas = _hub_schemas()
     assert schema_name in schemas, f"{schema_name} is gone from the hub spec — the mirror names a schema that left"
-    real = set(schemas[schema_name].get("properties", {}))
     mirrored = _wire_field_names(getattr(deps, name))
-    assert mirrored - real == set(), f"{name} carries fields the real schema has not: {sorted(mirrored - real)}"
-    assert real - mirrored == omitted, f"{name} omits {sorted(real - mirrored)}, declared {sorted(omitted)}"
+    for variant in _body_variants(schemas, schema_name):
+        real = set(schemas[variant]["properties"])
+        assert mirrored - real == set(), f"{name} carries fields {variant} has not: {sorted(mirrored - real)}"
+        assert real - mirrored == omitted, (
+            f"{name} omits {sorted(real - mirrored)} from {variant}, declared {sorted(omitted)}"
+        )
 
 
 @needs_blizzard

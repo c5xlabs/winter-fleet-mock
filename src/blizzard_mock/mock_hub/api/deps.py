@@ -342,7 +342,7 @@ class RunnerRegistrationBody(MirroredWireBody):
 class RunnerFactBody(BaseModel):
     seq: int = 0
     kind: str = ""
-    payload: dict[str, object] = Field(default_factory=dict)
+    payload: object = Field(default_factory=dict[str, object])
 
 
 class RunnerFactBatchBody(BaseModel):
@@ -355,7 +355,7 @@ class HostFactBody(MirroredWireBody):
 
     seq: int
     kind: str
-    payload: dict[str, object] = Field(default_factory=dict)
+    payload: object = Field(default_factory=dict[str, object])
 
 
 class HostFactBatchBody(MirroredWireBody):

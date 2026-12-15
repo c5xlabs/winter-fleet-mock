@@ -1805,7 +1805,9 @@ def test_a_stale_escalation_and_question_are_fenced_out(client: TestClient) -> N
         client, "escalation.recorded", {"chunk_id": chunk_id, "epoch": 1, "takeover_command": "x"}, seq=3
     )
     assert escalated["rejected"] == [3]
-    asked = _push_fact(client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1}, seq=4)
+    asked = _push_fact(
+        client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1, "question": "?"}, seq=4
+    )
     assert asked["rejected"] == [4]
     detail: dict[str, object] = client.get(f"/api/fleet/chunks/{chunk_id}").json()
     assert detail["escalation"] is None
@@ -1820,11 +1822,40 @@ def test_a_stopped_chunk_refuses_escalations_and_questions(client: TestClient) -
         client, "escalation.recorded", {"chunk_id": chunk_id, "epoch": 1, "takeover_command": "x"}, seq=2
     )
     assert escalated["rejected"] == [2]
-    asked = _push_fact(client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1}, seq=3)
+    asked = _push_fact(
+        client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1, "question": "?"}, seq=3
+    )
     assert asked["rejected"] == [3]
 
 
 # --- /events full fact vocabulary + ack partitioning -------------------------
+
+
+def test_events_malformed_payloads_do_not_advance_the_fence_or_abort_the_batch(client: TestClient) -> None:
+    chunk = _seed(client)
+    facts = [
+        ("lease.minted", {"chunk_id": chunk, "epoch": "9"}),
+        ("question.asked", {"chunk_id": chunk, "epoch": 1, "question_id": "q"}),
+        ("event.recorded", {"kind": "spawn.failed", "severity": 1}),
+        ("usage.recorded", {"chunk_id": chunk, "epoch": 1}),
+        ("external_subscription_usage.missed", {"slug": "plan", "reason": " "}),
+        ("escalation.recorded", {"chunk_id": chunk, "epoch": 1, "extra": True}),
+        ("lease.minted", {"chunk_id": chunk, "epoch": True}),
+        ("runner.locally_paused", None),
+    ]
+    ack = client.post(
+        "/api/fleet/events",
+        json={
+            "runner_id": "r1",
+            "facts": [
+                {"seq": seq, "kind": kind, "payload": payload} for seq, (kind, payload) in enumerate(facts, start=1)
+            ],
+        },
+    ).json()
+    assert ack["rejected"] == [1, 2, 3, 4, 5, 7, 8]
+    assert ack["applied"] == [6]
+    assert ack["high_water"] == 6
+    assert client.get("/api/fleet/questions/q").status_code == 404
 
 
 def test_events_escalation_recorded_sets_chunk_detail_escalation(client: TestClient) -> None:
