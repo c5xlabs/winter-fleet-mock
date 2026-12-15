@@ -68,6 +68,7 @@ class NodeConfig(BaseModel):
     time_limit_seconds: int | None = None  # wall-clock bound on one attempt, in seconds
     produces: list[ProducesEntry] = Field(default_factory=list[ProducesEntry])
     retries_max: int | None = None
+    nudges: int | None = None  # per-attempt resumes of an exit leaving `produces:` unmet
     choices: list[EnvelopeChoice] = Field(default_factory=list[EnvelopeChoice])
 
 

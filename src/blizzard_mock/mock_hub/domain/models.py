@@ -213,6 +213,7 @@ class NodeSpec(BaseModel):
     checks_timeout: int | None = None  # per-check timeout in seconds
     time_limit_seconds: int | None = None  # wall-clock bound on one attempt, in seconds
     retries_max: int | None = None
+    nudges: int | None = None  # per-attempt resumes of an exit leaving `produces:` unmet
 
 
 class EscalationState(BaseModel):
