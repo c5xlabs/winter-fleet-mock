@@ -14,9 +14,9 @@ import secrets
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Any, TypedDict, cast
+from typing import Annotated, Any, TypedDict, cast
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, FiniteFloat, StrictInt, ValidationError
 
 from blizzard_mock.clock import Clock
 from blizzard_mock.ids import HOST_PREFIX, PROJECT_PREFIX, RUNNER_PREFIX, TENANT_PREFIX, mint
@@ -147,6 +147,120 @@ EVENT_RECORDED = "event.recorded"
 REQUEUE_NOTED = "requeue.noted"
 EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED = "external_subscription_usage.sampled"
 EXTERNAL_SUBSCRIPTION_USAGE_MISSED = "external_subscription_usage.missed"
+
+
+_MAX_FACT_INTEGER = 2**31 - 1
+_PayloadInteger = Annotated[StrictInt, Field(ge=-(2**31), le=_MAX_FACT_INTEGER)]
+
+
+# Tolerant fields stay opaque until their readers apply their own fallback rules.
+class _Mint(BaseModel):
+    chunk_id: str
+    epoch: _PayloadInteger
+    lease_id: str | None = None
+    route_token: str | None = None
+
+
+class _Escalation(_Mint):
+    takeover_command: str = ""
+    wrapped_takeover_command: str = ""
+    cause: str | None = None
+    detail: str | None = None
+
+
+class _Question(_Mint):
+    question_id: str
+    question: str
+    node_id: str | None = None
+    session_id: str | None = None
+    harness_id: str | None = None
+    options: list[str] = Field(default_factory=list[str])
+    asked_at: object = None
+
+
+class _Answer(BaseModel):
+    chunk_id: str
+    question_id: str
+
+
+class _RequeueNoted(BaseModel):
+    chunk_id: str
+    note: str | None = None
+    at: object = None
+
+
+class _LocalPause(BaseModel):
+    by: str = "operator"
+    reason: str | None = None
+
+
+class _Event(BaseModel):
+    kind: str
+    severity: str
+    message: str = ""
+    chunk_id: str | None = None
+    lease_id: str | None = None
+    node_name: str | None = None
+
+
+class _Usage(BaseModel):
+    chunk_id: str
+    node_id: str
+    epoch: _PayloadInteger
+    kind: str
+    model: str
+    harness_id: str | None = None
+    harness_version: str | None = None
+    effort: str | None = None
+    input_tokens: _PayloadInteger
+    output_tokens: _PayloadInteger
+    cache_read_tokens: _PayloadInteger
+    cache_create_tokens: _PayloadInteger
+    cost_usd: FiniteFloat | None = None
+    estimated_cost_usd: FiniteFloat | None = None
+
+
+class _Subscription(BaseModel):
+    slug: str | None = None
+    name: str | None = None
+
+
+class _Sample(_Subscription):
+    sampled_at: object = None
+    windows: object = None
+    fingerprint: object = None
+
+
+class _Miss(_Subscription):
+    missed_at: object = None
+    reason: str | None = None
+
+
+_FACT_PAYLOADS: dict[str, type[BaseModel]] = {
+    LEASE_MINTED: _Mint,
+    ESCALATION_RECORDED: _Escalation,
+    QUESTION_ASKED: _Question,
+    ANSWER_DELIVERED: _Answer,
+    REQUEUE_NOTED: _RequeueNoted,
+    RUNNER_LOCALLY_PAUSED: _LocalPause,
+    RUNNER_LOCALLY_RESUMED: _LocalPause,
+    USAGE_RECORDED: _Usage,
+    EVENT_RECORDED: _Event,
+    EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED: _Sample,
+    EXTERNAL_SUBSCRIPTION_USAGE_MISSED: _Miss,
+}
+
+
+def _fact_payload(kind: str, raw: object) -> dict[str, Any] | None:
+    """Only the kind's declared fields may influence admission or writes."""
+    model = _FACT_PAYLOADS.get(kind)
+    if model is None:
+        return None
+    try:
+        return model.model_validate(raw).model_dump()
+    except ValidationError:
+        return None
+
 
 #: The runner a ``conflicting_fact`` lever names when its payload names none — never one this hub added.
 OTHER_RUNNER_ID = "rn_00000000000000000000000000"
@@ -1404,10 +1518,12 @@ class MockHubService:
             if seq <= mark:
                 already_applied.append(seq)
                 continue
+            if seq > _MAX_FACT_INTEGER:
+                rejected.append(seq)
+                continue
             kind = str(fact.get("kind", ""))
-            raw_payload = fact.get("payload")
-            payload: dict[str, Any] = cast("dict[str, Any]", raw_payload) if isinstance(raw_payload, dict) else {}
-            if self._apply_fact(runner_id, kind, payload):
+            payload = _fact_payload(kind, fact.get("payload", {}))
+            if payload is not None and self._apply_fact(runner_id, kind, payload):
                 applied.append(seq)
                 mark = max(mark, seq)
             else:
@@ -1431,9 +1547,12 @@ class MockHubService:
             if seq <= mark:
                 already_applied.append(seq)
                 continue
-            raw_payload = fact.get("payload")
-            payload: dict[str, Any] = cast("dict[str, Any]", raw_payload) if isinstance(raw_payload, dict) else {}
-            if self._apply_host_fact(row, str(fact.get("kind", "")), payload):
+            if seq > _MAX_FACT_INTEGER:
+                rejected.append(seq)
+                continue
+            kind = str(fact.get("kind", ""))
+            payload = _fact_payload(kind, fact.get("payload", {}))
+            if payload is not None and self._apply_host_fact(row, kind, payload):
                 applied.append(seq)
                 mark = seq
             else:
@@ -1556,7 +1675,7 @@ class MockHubService:
         tests/test_mock_hub.py).
         """
         if kind == LEASE_MINTED:
-            chunk = self._state.get_chunk(str(payload.get("chunk_id", "")))
+            chunk = self._state.get_chunk(payload["chunk_id"])
             if chunk is not None:
                 if chunk.is_shell(chunk.current_node_id or chunk.entry):
                     lease_id = _optional_text(payload.get("lease_id"))
@@ -1565,38 +1684,37 @@ class MockHubService:
                         or chunk.route_runner_id != runner_id
                         or payload.get("route_token") != chunk.live_route_token
                         or not lease_id
-                        or payload.get("node_id", chunk.current_node_id) != chunk.current_node_id
-                        or int(payload.get("epoch", 0)) <= chunk.latest_epoch
+                        or payload["epoch"] <= chunk.latest_epoch
                     ):
                         return False
                     chunk.shell_lease_id = lease_id
-                self._advance_fence(chunk, int(payload.get("epoch", 0)), runner_id=runner_id)
+                self._advance_fence(chunk, payload["epoch"], runner_id=runner_id)
             return True
         if kind == ESCALATION_RECORDED:
-            chunk = self._state.get_chunk(str(payload.get("chunk_id", "")))
+            chunk = self._state.get_chunk(payload["chunk_id"])
             if chunk is not None:
-                epoch = int(payload.get("epoch", 0))
+                epoch = payload["epoch"]
                 if self._fence_refusal(chunk, epoch) is not None:
                     return False
                 self._record_escalation(
                     chunk,
                     epoch=epoch,
-                    takeover_command=str(payload.get("takeover_command", "")),
-                    wrapped_takeover_command=str(payload.get("wrapped_takeover_command", "")),
+                    takeover_command=payload.get("takeover_command", ""),
+                    wrapped_takeover_command=payload.get("wrapped_takeover_command", ""),
                     cause=_optional_text(payload.get("cause")),
                     detail=_optional_text(payload.get("detail")),
                 )
             return True
         if kind == QUESTION_ASKED:
-            question_id = str(payload.get("question_id", ""))
-            chunk_id = str(payload.get("chunk_id", ""))
+            question_id = payload["question_id"]
+            chunk_id = payload["chunk_id"]
             if not question_id or not chunk_id:
                 return False
             asked_on = self._state.get_chunk(chunk_id)
             if (
                 asked_on is not None
                 and self._state.get_question(question_id) is None
-                and self._fence_refusal(asked_on, int(payload.get("epoch", 0))) is not None
+                and self._fence_refusal(asked_on, payload["epoch"]) is not None
             ):
                 return False
             self._state.put_question(
@@ -1607,18 +1725,18 @@ class MockHubService:
                     session_id=payload.get("session_id"),
                     harness_id=payload.get("harness_id"),
                     runner_id=runner_id,
-                    epoch=int(payload.get("epoch", 0)),
-                    question=str(payload.get("question", "")),
-                    options=list(payload.get("options") or []),
-                    asked_at=str(payload.get("asked_at", "")),
+                    epoch=payload["epoch"],
+                    question=payload["question"],
+                    options=payload.get("options", []),
+                    asked_at=self._parse_instant(payload.get("asked_at")).isoformat(),
                 )
             )
             return True
         if kind == ANSWER_DELIVERED:
-            question = self._state.get_question(str(payload.get("question_id", "")))
+            question = self._state.get_question(payload["question_id"])
             if question is None:
                 return False
-            if question.delivery_refusal(chunk_id=str(payload.get("chunk_id", ""))) is not None:
+            if question.delivery_refusal(chunk_id=payload["chunk_id"]) is not None:
                 return False
             if question.delivered:
                 return True  # a repeat delivery is a replay that writes nothing
@@ -1632,7 +1750,7 @@ class MockHubService:
         if kind == RUNNER_LOCALLY_PAUSED:
             reported = self._state.reported_facts(runner_id)
             reported.locally_paused = True
-            reported.locally_paused_by = str(payload.get("by", "operator"))
+            reported.locally_paused_by = payload.get("by", "operator")
             reported.locally_paused_reason = payload.get("reason")
             return True
         if kind == RUNNER_LOCALLY_RESUMED:
@@ -1654,10 +1772,16 @@ class MockHubService:
             slug = payload.get("slug")
             if not isinstance(slug, str) or not slug:
                 return False
+            reason = payload.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                return False
             self._state.reported_facts(runner_id).subscription_usage_misses[slug] = self._usage_miss(payload, slug=slug)
             return True
-        # usage.recorded / event.recorded / requeue.noted are accepted as no-ops.
-        return kind in (USAGE_RECORDED, EVENT_RECORDED, REQUEUE_NOTED)
+        if kind == REQUEUE_NOTED:
+            chunk = self._state.get_chunk(payload["chunk_id"])
+            return chunk is not None and chunk.route_runner_id == runner_id
+        # usage.recorded / event.recorded are accepted as no-ops.
+        return kind in (USAGE_RECORDED, EVENT_RECORDED)
 
     # -- completion apply --------------------------------------------------
 
@@ -2518,7 +2642,7 @@ class MockHubService:
             try:
                 parsed = datetime.fromisoformat(value)
                 return parsed.astimezone(UTC) if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
-            except ValueError:
+            except (OverflowError, ValueError):
                 pass
         return self._clock.now()
 

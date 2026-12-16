@@ -1805,7 +1805,9 @@ def test_a_stale_escalation_and_question_are_fenced_out(client: TestClient) -> N
         client, "escalation.recorded", {"chunk_id": chunk_id, "epoch": 1, "takeover_command": "x"}, seq=3
     )
     assert escalated["rejected"] == [3]
-    asked = _push_fact(client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1}, seq=4)
+    asked = _push_fact(
+        client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1, "question": "?"}, seq=4
+    )
     assert asked["rejected"] == [4]
     detail: dict[str, object] = client.get(f"/api/fleet/chunks/{chunk_id}").json()
     assert detail["escalation"] is None
@@ -1820,11 +1822,99 @@ def test_a_stopped_chunk_refuses_escalations_and_questions(client: TestClient) -
         client, "escalation.recorded", {"chunk_id": chunk_id, "epoch": 1, "takeover_command": "x"}, seq=2
     )
     assert escalated["rejected"] == [2]
-    asked = _push_fact(client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1}, seq=3)
+    asked = _push_fact(
+        client, "question.asked", {"chunk_id": chunk_id, "question_id": "q_1", "epoch": 1, "question": "?"}, seq=3
+    )
     assert asked["rejected"] == [3]
 
 
 # --- /events full fact vocabulary + ack partitioning -------------------------
+
+
+def test_rejected_resume_preserves_the_default_pause_attribution(client: TestClient) -> None:
+    _register(client)
+    assert _push_fact(client, "runner.locally_paused", {"reason": None, "future": 42}, seq=1)["applied"] == [1]
+    ack = _push_fact(client, "runner.locally_resumed", {"by": 17}, seq=2)
+    assert ack["rejected"] == [2]
+    assert ack["high_water"] == 1
+    view = client.get("/api/fleet/runners/r1").json()
+    assert view["locally_paused"] is True
+    assert view["locally_paused_by"] == "operator"
+    assert view["locally_paused_reason"] is None
+
+
+def test_invalid_pause_attribution_does_not_block_a_resume(client: TestClient) -> None:
+    facts = [
+        {"seq": 1, "kind": "runner.locally_paused", "payload": {"by": 17}},
+        {"seq": 2, "kind": "runner.locally_resumed", "payload": {"future": True}},
+    ]
+    response = client.post("/api/fleet/events", json={"runner_id": "r1", "facts": facts})
+    assert response.status_code == 200
+    ack = response.json()
+    assert ack["rejected"] == [1]
+    assert ack["applied"] == [2]
+    assert ack["high_water"] == 2
+
+
+@pytest.mark.parametrize(
+    ("kind", "payload"),
+    [
+        ("lease.minted", {"chunk_id": "c", "epoch": 1, "route_token": False}),
+        ("escalation.recorded", {"chunk_id": "c", "epoch": 1, "takeover_command": None}),
+        ("question.asked", {"chunk_id": "c", "epoch": 1, "question_id": "q", "question": "?", "session_id": 7}),
+        ("event.recorded", {"kind": "command-failed", "severity": "warning", "message": []}),
+        ("runner.locally_resumed", {"by": None}),
+        ("runner.locally_paused", {"reason": 1}),
+        ("external_subscription_usage.sampled", {"slug": "plan", "name": False}),
+        ("external_subscription_usage.missed", {"slug": "plan", "reason": "timeout", "name": 3}),
+        (
+            "usage.recorded",
+            {
+                "chunk_id": "c",
+                "node_id": "n",
+                "epoch": 1,
+                "kind": "worker",
+                "model": "m",
+                "input_tokens": 1,
+                "output_tokens": 2,
+                "cache_read_tokens": 0,
+                "cache_create_tokens": 0,
+                "cost_usd": "NaN",
+            },
+        ),
+    ],
+)
+def test_invalid_optional_fields_are_rejected(client: TestClient, kind: str, payload: dict[str, object]) -> None:
+    ack = _push_fact(client, kind, payload, seq=1)
+    assert ack["rejected"] == [1]
+    assert ack["high_water"] == 0
+
+
+def test_events_malformed_payloads_do_not_advance_the_fence_or_abort_the_batch(client: TestClient) -> None:
+    chunk = _seed(client)
+    facts = [
+        ("lease.minted", {"chunk_id": chunk, "epoch": "9"}),
+        ("question.asked", {"chunk_id": chunk, "epoch": 1, "question_id": "q"}),
+        ("event.recorded", {"kind": "spawn.failed", "severity": 1}),
+        ("usage.recorded", {"chunk_id": chunk, "epoch": 1}),
+        ("external_subscription_usage.missed", {"slug": "plan", "reason": " "}),
+        ("escalation.recorded", {"chunk_id": chunk, "epoch": 1, "extra": True}),
+        ("lease.minted", {"chunk_id": chunk, "epoch": True}),
+        ("runner.locally_paused", None),
+    ]
+    ack = client.post(
+        "/api/fleet/events",
+        json={
+            "runner_id": "r1",
+            "facts": [
+                {"seq": seq, "kind": kind, "payload": payload} for seq, (kind, payload) in enumerate(facts, start=1)
+            ],
+        },
+    ).json()
+    assert ack["rejected"] == [1, 2, 3, 4, 5, 7, 8]
+    assert ack["applied"] == [6]
+    assert ack["high_water"] == 6
+    assert client.get("/api/fleet/questions/q").status_code == 404
 
 
 def test_events_escalation_recorded_sets_chunk_detail_escalation(client: TestClient) -> None:
@@ -1925,6 +2015,53 @@ def test_events_runner_locally_paused_and_resumed_are_runner_scoped(client: Test
     view = client.get("/api/fleet/runners/r1").json()
     assert view["locally_paused"] is False
     assert view["locally_paused_by"] is None
+
+
+def test_out_of_range_usage_does_not_block_later_facts(client: TestClient) -> None:
+    payload: dict[str, object] = {
+        "chunk_id": "x",
+        "node_id": "x",
+        "kind": "x",
+        "model": "x",
+        "epoch": 1,
+        "input_tokens": 10**30,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_create_tokens": 0,
+    }
+    facts: list[dict[str, object]] = [
+        {"seq": 1, "kind": "usage.recorded", "payload": payload},
+        {"seq": 2, "kind": "runner.locally_resumed", "payload": {}},
+    ]
+    body = {"runner_id": "r1", "facts": facts}
+    response = client.post("/api/fleet/events", json=body)
+    assert response.status_code == 200, response.text
+    ack = response.json()
+    assert ack["rejected"] == [1]
+    assert ack["applied"] == [2]
+    assert ack["high_water"] == 2
+    replay = client.post("/api/fleet/events", json=body).json()
+    assert replay["already_applied"] == [1, 2]
+    assert replay["applied"] == replay["rejected"] == []
+    assert replay["high_water"] == 2
+
+    facts[0] = {"seq": 3, "kind": "usage.recorded", "payload": {**payload, "input_tokens": 2**31 - 1}}
+    facts[1] = {"seq": 2**31, "kind": "runner.locally_paused", "payload": {}}
+    boundary = client.post("/api/fleet/events", json=body).json()
+    assert boundary["applied"] == [3]
+    assert boundary["rejected"] == [2**31]
+    assert boundary["high_water"] == 3
+
+
+def test_requeue_note_requires_the_current_route_holder(client: TestClient) -> None:
+    chunk = _seed(client)
+    payload: dict[str, object] = {"chunk_id": chunk, "note": "retry", "at": "2026-07-17T13:00:00+00:00", "future": True}
+    assert _push_fact(client, "requeue.noted", payload, seq=1)["rejected"] == [1]
+    _claim_and_fence(client, chunk)
+    assert _push_fact(client, "requeue.noted", {"note": "missing chunk"}, seq=2)["rejected"] == [2]
+    assert _push_fact(client, "requeue.noted", payload, seq=3)["applied"] == [3]
+    assert _push_fact(client, "requeue.noted", payload, seq=3)["already_applied"] == [3]
+    assert _push_fact(client, "requeue.noted", {"chunk_id": chunk}, seq=4)["applied"] == [4]
 
 
 def test_events_usage_recorded_is_accepted(client: TestClient) -> None:
