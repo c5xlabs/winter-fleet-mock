@@ -2053,6 +2053,17 @@ def test_out_of_range_usage_does_not_block_later_facts(client: TestClient) -> No
     assert boundary["high_water"] == 3
 
 
+def test_requeue_note_requires_the_current_route_holder(client: TestClient) -> None:
+    chunk = _seed(client)
+    payload: dict[str, object] = {"chunk_id": chunk, "note": "retry", "at": "2026-07-17T13:00:00+00:00", "future": True}
+    assert _push_fact(client, "requeue.noted", payload, seq=1)["rejected"] == [1]
+    _claim_and_fence(client, chunk)
+    assert _push_fact(client, "requeue.noted", {"note": "missing chunk"}, seq=2)["rejected"] == [2]
+    assert _push_fact(client, "requeue.noted", payload, seq=3)["applied"] == [3]
+    assert _push_fact(client, "requeue.noted", payload, seq=3)["already_applied"] == [3]
+    assert _push_fact(client, "requeue.noted", {"chunk_id": chunk}, seq=4)["applied"] == [4]
+
+
 def test_events_usage_recorded_is_accepted(client: TestClient) -> None:
     chunk_id = _seed(client)
     _claim_and_fence(client, chunk_id)

@@ -144,6 +144,7 @@ RUNNER_LOCALLY_PAUSED = "runner.locally_paused"
 RUNNER_LOCALLY_RESUMED = "runner.locally_resumed"
 USAGE_RECORDED = "usage.recorded"
 EVENT_RECORDED = "event.recorded"
+REQUEUE_NOTED = "requeue.noted"
 EXTERNAL_SUBSCRIPTION_USAGE_SAMPLED = "external_subscription_usage.sampled"
 EXTERNAL_SUBSCRIPTION_USAGE_MISSED = "external_subscription_usage.missed"
 
@@ -180,6 +181,12 @@ class _Question(_Mint):
 class _Answer(BaseModel):
     chunk_id: str
     question_id: str
+
+
+class _RequeueNoted(BaseModel):
+    chunk_id: str
+    note: str | None = None
+    at: object = None
 
 
 class _LocalPause(BaseModel):
@@ -234,6 +241,7 @@ _FACT_PAYLOADS: dict[str, type[BaseModel]] = {
     ESCALATION_RECORDED: _Escalation,
     QUESTION_ASKED: _Question,
     ANSWER_DELIVERED: _Answer,
+    REQUEUE_NOTED: _RequeueNoted,
     RUNNER_LOCALLY_PAUSED: _LocalPause,
     RUNNER_LOCALLY_RESUMED: _LocalPause,
     USAGE_RECORDED: _Usage,
@@ -1769,6 +1777,9 @@ class MockHubService:
                 return False
             self._state.reported_facts(runner_id).subscription_usage_misses[slug] = self._usage_miss(payload, slug=slug)
             return True
+        if kind == REQUEUE_NOTED:
+            chunk = self._state.get_chunk(payload["chunk_id"])
+            return chunk is not None and chunk.route_runner_id == runner_id
         # usage.recorded / event.recorded are accepted as no-ops.
         return kind in (USAGE_RECORDED, EVENT_RECORDED)
 
