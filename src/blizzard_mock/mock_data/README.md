@@ -5,7 +5,8 @@
 A CLI tool for setting up test cases repeatably. Its create and reset verbs operate on hub or runner data stores (sqlite
 or postgres); `starter` rebuilds a feature env as a whole world across hub, runner, forge, and git; fixture application
 uses service APIs and direct store writes for people, invitations, runners-kind hosts and runners, activity chunks with
-their landings and bounces, and historical garden proposals and closures, forge batches for backlog labels and issues
+their landings and bounces, historical garden proposals and closures, and routine runs with their chunks and findings,
+forge batches for backlog labels and issues
 and activity pull requests, and the hub route for backlog work items.
 
 - It operates on **domain models, not raw tables** — an agent asks for "a chunk parked on a question," not for rows.
