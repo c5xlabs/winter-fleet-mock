@@ -38,6 +38,18 @@ EscalationCause = Literal[
 Lever = Literal["floor", "pace", "utilization", "budget", "schedule"]
 ClosureKind = Literal["passed", "accepted"]
 ItemOutcome = Literal["minted", "declined"]
+FindingFactKind = Literal[
+    "add",
+    "observed",
+    "gone",
+    "delivered",
+    "resolved",
+    "gone-confirmed",
+    "wont-fix",
+    "not-a-finding",
+    "superseded",
+    "reopened",
+]
 Role = Literal["guest", "contributor", "admin"]
 MissReason = Literal["credential_lapsed", "credential_unreadable", "endpoint_unreachable", "response_unparseable"]
 Priority = Literal["low", "normal", "high"]

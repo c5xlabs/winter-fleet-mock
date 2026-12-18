@@ -10,7 +10,8 @@ from pydantic import BaseModel
 
 from .application import ApplicationPlan, ApplicationRefusal, DeclarationView, Difference, Document, Intention
 from .fillers.text import generate_text
-from .models import GardeningFixture, Person
+from .garden_history import FactInput, FindingInput, ProposalInput, RunInput, replay
+from .models import GardeningFixture, Gone, Observed, Person, Superseded
 from .models.configuration import Cadence, Routine
 from .time import resolve_fixture_instant
 
@@ -140,6 +141,13 @@ class GardeningHandler:
             [("proposal", proposal.key) for fixture in fixtures for proposal in fixture.proposals]
             + [("person", p.closure.by) for fixture in fixtures for p in fixture.proposals if p.closure]
             + [
+                ("person", fact.by)
+                for fixture in fixtures
+                for finding in fixture.findings
+                for fact in finding.facts
+                if not isinstance(fact, Observed | Gone)
+            ]
+            + [
                 (kind, str(record.slug or record.name) if kind == "routine" else str(record.slug))
                 for fixture in fixtures
                 for section, kind in (("scopes", "scope"), ("routines", "routine"), ("cadences", "cadence"))
@@ -215,6 +223,23 @@ class GardeningHandler:
             if not found:
                 raise ApplicationRefusal(f"{where}: unresolved {kind} reference {key}")
 
+        def routine_project(routine: str, where: str) -> str:
+            candidates = {project for kind, project, key in held if kind == "routine" and key == routine}
+            candidates.update(project for kind, project, key in declared if kind == "routine" and key == routine)
+            if not candidates:
+                raise ApplicationRefusal(f"{where}: unresolved routine reference {routine}")
+            if len(candidates) != 1:
+                raise ApplicationRefusal(f"{where}: ambiguous routine reference {routine}: multiple projects")
+            return next(iter(candidates))
+
+        def routine_scopes(routine: str, project: str) -> tuple[str, frozenset[str]]:
+            record = declared.get(("routine", project, routine))
+            if isinstance(record, Routine):
+                return record.default_scope_slug, frozenset([*record.scopes, record.default_scope_slug])
+            row = held[("routine", project, routine)]
+            default = str(row.get("default_scope_slug"))
+            return default, frozenset([*(str(s) for s in cast(list[object], row.get("scopes") or [])), default])
+
         intentions: list[Intention] = []
         differences: list[Difference] = []
         for document, section, index, kind, project, key, model in entries:
@@ -267,20 +292,55 @@ class GardeningHandler:
                     action = "recover" if current.get("name") != pending_name else "acknowledge"
                 intentions.append(Intention(kind, key, action, value, {"project": project}))
 
+        runs: list[RunInput] = []
+        findings: list[FindingInput] = []
+        links: list[ProposalInput] = []
+        for document, fixture in zip(documents, fixtures, strict=True):
+            for index, run in enumerate(fixture.runs):
+                where = document.location(("runs", index))
+                project = routine_project(run.routine, where)
+                default_scope, scopes = routine_scopes(run.routine, project)
+                scope = run.scope or default_scope
+                require("scope", scope, project, document.location(("runs", index, "scope")))
+                at = _time(run.at, snapshot.instant, document.location(("runs", index, "at")))
+                runs.append(RunInput(run.key, run.routine, scope, scopes, at, run.mode, where))
+            for index, finding in enumerate(fixture.findings):
+                facts: list[FactInput] = []
+                for position, fact in enumerate(finding.facts):
+                    where = document.location(("findings", index, "facts", position))
+                    if isinstance(fact, Observed):
+                        facts.append(FactInput(fact.kind, where, run=fact.run))
+                    elif isinstance(fact, Gone):
+                        facts.append(FactInput(fact.kind, where, run=fact.run, note=fact.note))
+                    else:
+                        require("person", fact.by, None, where)
+                        facts.append(
+                            FactInput(
+                                fact.kind,
+                                where,
+                                actor=fact.by,
+                                at=_time(fact.at, snapshot.instant, where),
+                                note=fact.note,
+                                into=fact.into if isinstance(fact, Superseded) else None,
+                            )
+                        )
+                findings.append(
+                    FindingInput(
+                        finding.key,
+                        document.location(("findings", index)),
+                        finding.class_,
+                        finding.locus,
+                        finding.summary,
+                        finding.opened_by,
+                        tuple(facts),
+                        {name: document.location(("findings", index, name)) for name in ("class", "locus", "summary")},
+                    )
+                )
+
         for document, fixture in zip(documents, fixtures, strict=True):
             for index, proposal in enumerate(fixture.proposals):
                 where = document.location(("proposals", index))
-                candidates = {project for kind, project, key in held if kind == "routine" and key == proposal.routine}
-                candidates.update(
-                    project for kind, project, key in declared if kind == "routine" and key == proposal.routine
-                )
-                if not candidates:
-                    raise ApplicationRefusal(f"{where}: unresolved routine reference {proposal.routine}")
-                if len(candidates) != 1:
-                    raise ApplicationRefusal(
-                        f"{where}: ambiguous routine reference {proposal.routine}: multiple projects"
-                    )
-                project = next(iter(candidates))
+                project = routine_project(proposal.routine, where)
                 actor = proposal.closure.by if proposal.closure else None
                 require("person", actor, None, where)
                 pending_id = snapshot.pending_ids.get(proposal.key)
@@ -290,9 +350,29 @@ class GardeningHandler:
                 anchor = datetime.fromisoformat(saved) if saved else snapshot.instant
                 at = _time(proposal.at, anchor, where)
                 closure = _declared(proposal.closure) if proposal.closure else None
-                if proposal.closure:
-                    _time(proposal.closure.at, anchor, where)
-                value = {
+                closed_at = _time(proposal.closure.at, anchor, where) if proposal.closure else None
+                delivered_where = document.location(("proposals", index, "closure", "delivered"))
+                delivered = (
+                    _time(proposal.closure.delivered, anchor, delivered_where)
+                    if proposal.closure and proposal.closure.delivered is not None
+                    else None
+                )
+                links.append(
+                    ProposalInput(
+                        proposal.key,
+                        where,
+                        proposal.routine,
+                        at,
+                        tuple(proposal.findings),
+                        document.location(("proposals", index, "findings")),
+                        closed_at,
+                        actor,
+                        delivered,
+                        delivered_where,
+                        f"delivered by {proposal.key}",
+                    )
+                )
+                value: dict[str, object] = {
                     "routine": proposal.routine,
                     "class": proposal.class_,
                     "at": proposal.at,
@@ -302,6 +382,8 @@ class GardeningHandler:
                     ),
                     "closure": closure,
                 }
+                if "findings" in proposal.model_fields_set:
+                    value["findings"] = list(proposal.findings)
                 for name in ("class", "title", "body"):
                     if not cast(str, value[name]).strip():
                         raise ApplicationRefusal(
@@ -361,4 +443,5 @@ class GardeningHandler:
                     "unreconciled" if changes else ("unchanged" if proposal.key in snapshot.ledger_ids else "adopt")
                 )
                 intentions.append(Intention("proposal", proposal.key, action, value, context))
+        replay(runs, findings, links, snapshot.instant)
         return ApplicationPlan(tuple(intentions), tuple(differences))

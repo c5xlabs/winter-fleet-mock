@@ -626,6 +626,18 @@
           "title": "By",
           "type": "string"
         },
+        "delivered": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delivered"
+        },
         "item_outcome": {
           "anyOf": [
             {
@@ -1412,6 +1424,75 @@
       "title": "EventFiller",
       "type": "object"
     },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "class": {
+          "title": "Class",
+          "type": "string"
+        },
+        "facts": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "gone": "#/$defs/Gone",
+                "gone-confirmed": "#/$defs/Verdict",
+                "not-a-finding": "#/$defs/Verdict",
+                "observed": "#/$defs/Observed",
+                "reopened": "#/$defs/Verdict",
+                "resolved": "#/$defs/Verdict",
+                "superseded": "#/$defs/Superseded",
+                "wont-fix": "#/$defs/Verdict"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Observed"
+              },
+              {
+                "$ref": "#/$defs/Gone"
+              },
+              {
+                "$ref": "#/$defs/Verdict"
+              },
+              {
+                "$ref": "#/$defs/Superseded"
+              }
+            ]
+          },
+          "title": "Facts",
+          "type": "array"
+        },
+        "key": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "locus": {
+          "title": "Locus",
+          "type": "string"
+        },
+        "opened_by": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Opened By",
+          "type": "string"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "class",
+        "locus",
+        "summary",
+        "opened_by"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
     "Forge": {
       "additionalProperties": false,
       "properties": {
@@ -1470,6 +1551,13 @@
           "title": "Cadences",
           "type": "array"
         },
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
         "fixture": {
           "const": 1,
           "title": "Fixture",
@@ -1498,6 +1586,13 @@
           "title": "Routines",
           "type": "array"
         },
+        "runs": {
+          "items": {
+            "$ref": "#/$defs/Run"
+          },
+          "title": "Runs",
+          "type": "array"
+        },
         "scopes": {
           "items": {
             "$ref": "#/$defs/Scope"
@@ -1512,6 +1607,32 @@
         "kind"
       ],
       "title": "GardeningFixture",
+      "type": "object"
+    },
+    "Gone": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "gone",
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        },
+        "run": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Run",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "run",
+        "note"
+      ],
+      "title": "Gone",
       "type": "object"
     },
     "GraphDefinition": {
@@ -2207,6 +2328,27 @@
       "title": "NotReady",
       "type": "object"
     },
+    "Observed": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "observed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Run",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "run"
+      ],
+      "title": "Observed",
+      "type": "object"
+    },
     "ParagraphSpec": {
       "additionalProperties": false,
       "properties": {
@@ -2566,6 +2708,14 @@
             }
           ],
           "default": null
+        },
+        "findings": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "title": "Findings",
+          "type": "array"
         },
         "key": {
           "pattern": "^[a-z0-9][a-z0-9-]*$",
@@ -3127,6 +3277,66 @@
         "default_scope_slug"
       ],
       "title": "Routine",
+      "type": "object"
+    },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "key": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Key",
+          "type": "string"
+        },
+        "measurement": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measurement"
+        },
+        "mode": {
+          "default": "full",
+          "enum": [
+            "full",
+            "delta"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "routine": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Routine",
+          "type": "string"
+        },
+        "scope": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope"
+        }
+      },
+      "required": [
+        "key",
+        "routine",
+        "at"
+      ],
+      "title": "Run",
       "type": "object"
     },
     "Runner": {
@@ -3996,6 +4206,43 @@
       "title": "Subscription",
       "type": "object"
     },
+    "Superseded": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "by": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "By",
+          "type": "string"
+        },
+        "into": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "Into",
+          "type": "string"
+        },
+        "kind": {
+          "const": "superseded",
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "by",
+        "at",
+        "note",
+        "into"
+      ],
+      "title": "Superseded",
+      "type": "object"
+    },
     "Takeover": {
       "additionalProperties": false,
       "properties": {
@@ -4426,6 +4673,43 @@
         "cost_per_call"
       ],
       "title": "UsageSpec",
+      "type": "object"
+    },
+    "Verdict": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "by": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "title": "By",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "resolved",
+            "gone-confirmed",
+            "wont-fix",
+            "not-a-finding",
+            "reopened"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "by",
+        "at",
+        "note"
+      ],
+      "title": "Verdict",
       "type": "object"
     },
     "WaitingOnHuman": {
