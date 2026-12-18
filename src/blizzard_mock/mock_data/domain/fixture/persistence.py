@@ -71,6 +71,8 @@ class StoreInputs:
     source_links: Mapping[tuple[str, str], datetime] = field(default_factory=dict[tuple[str, str], datetime])
     #: A pull request's seed key's forge answer, as the forge wrote it.
     pulls: Mapping[str, ForgePull] = field(default_factory=dict[str, ForgePull])
+    #: A scope's id by ``(project id, scope slug)``.
+    scopes: Mapping[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
 
 
 class StoreContributor(Protocol):

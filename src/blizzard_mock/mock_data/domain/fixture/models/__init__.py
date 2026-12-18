@@ -165,12 +165,65 @@ class Closure(Model):
     item_outcome: ItemOutcome | None = None
     by: Key
     at: When
+    #: When the minted item landed, closing the proposal's still-live findings.
+    delivered: When | None = None
 
     @model_validator(mode="after")
     def valid_outcome(self) -> Self:
         if (self.kind == "accepted") != (self.item_outcome is not None):
             raise ValueError("item_outcome is required exactly for accepted closures")
+        if self.delivered is not None and self.item_outcome != "minted":
+            raise ValueError("delivered is only valid on an accepted closure with a minted outcome")
         return self
+
+
+class Run(Model):
+    key: Key
+    routine: Key
+    #: Unset, the routine's default scope.
+    scope: Key | None = None
+    at: When
+    mode: Literal["full", "delta"] = "full"
+    measurement: str | None = None
+
+
+class Observed(Model):
+    kind: Literal["observed"]
+    run: Key
+
+
+class Gone(Model):
+    kind: Literal["gone"]
+    run: Key
+    note: str
+
+
+class Verdict(Model):
+    kind: Literal["resolved", "gone-confirmed", "wont-fix", "not-a-finding", "reopened"]
+    by: Key
+    at: When
+    note: str
+
+
+class Superseded(Model):
+    kind: Literal["superseded"]
+    by: Key
+    at: When
+    note: str
+    #: The finding that absorbs this one.
+    into: Key
+
+
+FindingFact = Annotated[Observed | Gone | Verdict | Superseded, Field(discriminator="kind")]
+
+
+class Finding(Model):
+    key: Key
+    class_: str = Field(alias="class")
+    locus: str
+    summary: str
+    opened_by: Key
+    facts: list[FindingFact] = Field(default_factory=list[FindingFact])
 
 
 class Proposal(Model):
@@ -181,6 +234,8 @@ class Proposal(Model):
     title: str
     body: Text
     closure: Closure | None = None
+    #: The findings this proposal answers, by key in the same apply.
+    findings: list[Key] = Field(default_factory=list[Key])
 
 
 class GardeningFixture(Fixture):
@@ -188,6 +243,8 @@ class GardeningFixture(Fixture):
     scopes: list[Scope] = Field(default_factory=list[Scope])
     routines: list[Routine] = Field(default_factory=list[Routine])
     cadences: list[Cadence] = Field(default_factory=list[Cadence])
+    runs: list[Run] = Field(default_factory=list[Run])
+    findings: list[Finding] = Field(default_factory=list[Finding])
     proposals: list[Proposal] = Field(default_factory=list[Proposal])
 
 

@@ -5,8 +5,9 @@ from __future__ import annotations
 import subprocess
 import tomllib
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cached_property
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ STATUSES = (
     "done",
     "stopped",
 )
+FINDING_STATES = ("live", "gone", "delivered", "resolved", "gone-confirmed", "wont-fix", "not-a-finding", "superseded")
 REPOS = ("toy-api", "toy-web", "billing-service")
 #: A name this long fits no column of the board.
 OVERFLOWS = 140
@@ -101,6 +103,20 @@ class World:
     @cached_property
     def proposals(self) -> list[Row]:
         return self.hub("/api/garden-proposals")["proposals"]
+
+    @cached_property
+    def runs(self) -> list[Row]:
+        since = (datetime.now(UTC) - timedelta(days=28)).isoformat()
+        return self.hub(f"/api/runs?{httpx.QueryParams({'since': since})}")
+
+    @cached_property
+    def findings(self) -> list[Row]:
+        """Every finding, in every state, with its facts."""
+        return [
+            self.hub(f"/api/findings/{row['finding_id']}")
+            for state in FINDING_STATES
+            for row in self.hub(f"/api/findings?state={state}&limit=200")["findings"]
+        ]
 
     @cached_property
     def issues(self) -> dict[str, list[Row]]:
@@ -251,6 +267,32 @@ def _closed_as(kind: str | None, outcome: str | None = None) -> Callable[[World]
     return found
 
 
+def _weekly_sweeps(world: World) -> bool:
+    sweeps = sorted(
+        datetime.fromisoformat(r["minted_at"])
+        for r in world.runs
+        if r["routine_name"] == "dependency-hygiene" and r["outcome"] == "done"
+    )
+    return len(sweeps) == 4 and all(later - earlier == timedelta(days=7) for earlier, later in pairwise(sweeps))
+
+
+def _moving_measurements(world: World) -> bool:
+    return len({s["measurement"] for r in world.runs for s in r["delivered"]}) >= 3
+
+
+def _facts(finding: Row) -> list[str]:
+    return [fact["kind"] for fact in finding["facts"]]
+
+
+def _finding(found: Callable[[Row], bool]) -> Callable[[World], bool]:
+    return lambda world: any(found(f) for f in world.findings)
+
+
+def _answered_open(world: World) -> bool:
+    cited = {finding for p in world.proposals if p["closure"] is None for finding in p["findings"]}
+    return any(f["finding_id"] in cited and f["state"] == "live" for f in world.findings)
+
+
 def _never_ingested(world: World) -> bool:
     held = {ref["label"] for chunk in world.chunks for ref in chunk["work_refs"]}
     return any(
@@ -351,6 +393,20 @@ CENSUS: dict[str, Callable[[World], bool]] = {
     "gardening: a passed proposal": _closed_as("passed"),
     "gardening: a proposal accepted and minted": _closed_as("accepted", "minted"),
     "gardening: a proposal accepted and declined": _closed_as("accepted", "declined"),
+    "gardening: four weekly sweeps inside 28 days": _weekly_sweeps,
+    "gardening: sweep measurements that move": _moving_measurements,
+    "gardening: findings over four classes": lambda w: len({f["class"] for f in w.findings}) >= 4,
+    **{
+        f"gardening: a {state} finding": _finding(lambda f, state=state: f["state"] == state)
+        for state in ("live", "gone", "delivered", "resolved", "wont-fix", "superseded")
+    },
+    "gardening: a finding observed, gone, then observed again": _finding(
+        lambda f: _facts(f)[:3] == ["add", "gone", "observed"]
+    ),
+    "gardening: a finding resolved by a person": _finding(
+        lambda f: f["state"] == "resolved" and f["facts"][-1]["kind"] == "resolved" and f["facts"][-1]["actor"]
+    ),
+    "gardening: a live finding an open proposal answers": _answered_open,
     "forge: issues never ingested": _never_ingested,
     "forge: a closed-as-not-planned issue": lambda w: any(
         i["state_reason"] == "not_planned" for issues in w.issues.values() for i in issues

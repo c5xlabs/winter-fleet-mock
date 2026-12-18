@@ -130,6 +130,37 @@ def _owner(visit: Visit, runner_id: str | None) -> str:
     return runner_id
 
 
+def transition_row(
+    chunk_id: str,
+    graph_id: str,
+    *,
+    source: str | None,
+    target: str,
+    choice: str | None,
+    epoch: int,
+    author: str,
+    at: datetime,
+) -> FactRow:
+    """One ``transitions`` row of ``chunk_id``, its id derived from the move so a retry rebuilds it."""
+    label = f"transition/{epoch}/{source}/{target}"
+    return FactRow(
+        "transitions",
+        {
+            "transition_id": derived_id(TRANSITION_PREFIX, chunk_id, label, at),
+            "chunk_id": chunk_id,
+            "graph_id": graph_id,
+            "from_node_id": source,
+            "to_node_id": target,
+            "choice_name": choice,
+            "reason": None,
+            "decision_id": None,
+            "epoch": epoch,
+            "runner_id": author,
+            "recorded_at": at,
+        },
+    )
+
+
 def _transition(
     placement: Placement,
     *,
@@ -140,22 +171,15 @@ def _transition(
     author: str,
     at: datetime,
 ) -> FactRow:
-    label = f"transition/{epoch}/{source}/{target}"
-    return FactRow(
-        "transitions",
-        {
-            "transition_id": derived_id(TRANSITION_PREFIX, placement.chunk_id, label, at),
-            "chunk_id": placement.chunk_id,
-            "graph_id": placement.graph.graph_id,
-            "from_node_id": source,
-            "to_node_id": target,
-            "choice_name": choice,
-            "reason": None,
-            "decision_id": None,
-            "epoch": epoch,
-            "runner_id": author,
-            "recorded_at": at,
-        },
+    return transition_row(
+        placement.chunk_id,
+        placement.graph.graph_id,
+        source=source,
+        target=target,
+        choice=choice,
+        epoch=epoch,
+        author=author,
+        at=at,
     )
 
 

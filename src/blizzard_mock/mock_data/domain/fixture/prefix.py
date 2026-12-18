@@ -12,10 +12,13 @@ from .models import (
     CodebaseFixture,
     Fixture,
     GardeningFixture,
+    Gone,
     GraphsFixture,
+    Observed,
     Runner,
     RunnersFixture,
     ShellFixture,
+    Superseded,
 )
 
 
@@ -48,6 +51,8 @@ def prefix_fixtures(fixtures: Sequence[Fixture], prefix: str) -> list[Fixture]:
             declarations["routine"].update(
                 identity for x in f.routines if (identity := x.slug if x.slug is not None else x.name) is not None
             )
+            declarations["run"].update(x.key for x in f.runs)
+            declarations["finding"].update(x.key for x in f.findings)
         elif isinstance(f, RunnersFixture):
             declarations["host"].update(x.key for x in f.hosts)
             declarations["runner"].update(x.key for x in f.runners if x.key != "self")
@@ -156,9 +161,24 @@ def prefix_fixtures(fixtures: Sequence[Fixture], prefix: str) -> list[Fixture]:
                     if isinstance(c.scopes, list):
                         c.scopes = refs(c.scopes, "scope")
                     c.urgency = ref(c.urgency, "urgency")
+            for x in f.runs:
+                x.key = prefix + x.key
+                x.routine = ref(x.routine, "routine")
+                x.scope = ref(x.scope, "scope")
+            for x in f.findings:
+                x.key = prefix + x.key
+                x.opened_by = ref(x.opened_by, "run")
+                for fact in x.facts:
+                    if isinstance(fact, Observed | Gone):
+                        fact.run = ref(fact.run, "run")
+                    else:
+                        fact.by = ref(fact.by, "person")
+                        if isinstance(fact, Superseded):
+                            fact.into = ref(fact.into, "finding")
             for x in f.proposals:
                 x.key = prefix + x.key
                 x.routine = ref(x.routine, "routine")
+                x.findings = refs(x.findings, "finding")
                 if x.closure:
                     x.closure.by = ref(x.closure.by, "person")
         elif isinstance(f, RunnersFixture):

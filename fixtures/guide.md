@@ -15,10 +15,11 @@ uv run blizzard-mock-data starter --env my-env
 
 It runs `reset --env my-env`, then applies [`starter/`](starter/): chunks in every status (one resumed after its answer
 was delivered, one whose route holds two environments), a fleet of runners, a forge backlog with issues not yet
-ingested, gardening records, an event log, and, on the env's own runner, a parked ask, a takeover, and transcripts, one
-fanning out to a subagent. What the env's hub, mock forge, and fixture workspace held before is gone, apart from what a
-reset keeps: tenants with their `default` project and urgency, people, memberships, and hub-wide settings. Nothing runs
-it on `winter provision`.
+ingested, gardening records (four weekly dependency-hygiene sweeps with the findings they left, and proposals in every
+closure, two of them answering findings), an event log, and, on the env's own runner, a parked ask, a takeover, and
+transcripts, one fanning out to a subagent. What the env's hub, mock forge, and fixture workspace held before is gone,
+apart from what a reset keeps: tenants with their `default` project and urgency, people, memberships, and hub-wide
+settings. Nothing runs it on `winter provision`.
 
 It exits `2` before any write when the hub, forge, or runner is down, naming that service. A reset that does not finish
 ends it with the reset's code; otherwise the code is the apply's (below), or `3` when only the env shell was left
@@ -42,7 +43,7 @@ are named in:
 | `codebase`  | A forge repository's commit history                                     |
 | `backlog`   | Forge labels and issues, and hub work items                             |
 | `graphs`    | Graph definitions                                                       |
-| `gardening` | Scopes, routines, cadences, and proposals                               |
+| `gardening` | Scopes, routines, cadences, proposals, routine runs, and findings       |
 | `runners`   | Hosts and runners                                                       |
 | `activity`  | Chunks and the event log                                                |
 
@@ -181,9 +182,44 @@ minted outcome, or accepted with a declined outcome. A minted closure uses the r
 as its ref; it does not create a backlog item. A changed declared closure is reported as `closure` and the proposal is
 not overwritten. Relative proposal and closure times retain their creation-time anchor on reruns.
 
-Prefixing rewrites declared garden identities and links, including person keys and graph references to declared
-non-packaged graphs. Packaged graphs stay shared across prefixed copies. References to held records not declared in the
-supplied documents remain unprefixed.
+Routine `runs` declare `key`, `routine`, `at`, and optionally `scope` (default: the routine's default scope), `mode`
+(`full` by default, or `delta`) and `measurement`. Each run is written to the store as its own finished chunk, minted at
+`at` with the routine's default urgency, else the tenant's: a closed `hub` work item with ref `run-<key>`, authored by
+user `operator`; one hub-owned visit at the routine graph's `garden-deliver` node that leaves by its choice to done one
+second after `at`; the `delta` artifact; and the delivered finding set with its measurement and empty revisions. No
+runner or agent step, no landing, and no per-repository revision is written. A routine whose graph has no
+`garden-deliver` node is refused at the run; a graph not yet readable leaves the plan provisional.
+
+`findings` declare `key`, `class`, `locus`, `summary`, `opened_by` (a run key) and `facts`, each discriminated by
+`kind`: `observed {run}` and `gone {run, note}` by a run, which take the run's time; and `resolved`, `gone-confirmed`,
+`wont-fix`, `not-a-finding` and `reopened`, each `{by, at, note}`, and `superseded {by, at, note, into}` by a person,
+whose `by` resolves to the person's hub user ID. A proposal's optional `findings` lists the findings it answers. An
+accepted closure with a minted outcome may set `delivered`, when the minted item landed: every finding the proposal
+answers that is still live then becomes `delivered`, with the accepter as actor and the note `delivered by hub:<proposal
+ID>`. A later run's `gone` on a delivered finding is written as `resolved`, as the hub does.
+
+A history is judged whole, so runs and findings are named only within one apply: `opened_by`, `run`, `into` and a
+proposal's `findings` must resolve to records of the same apply, an exception to the reference rule. Routines, scopes
+and people still resolve to held records too. Refused at the file and line, before any write:
+
+- a scope outside the routine's set; two runs of one routine and scope at one instant; a `delta` run with no earlier run
+  of the pair; a run or fact dated after the apply
+- a fact at or before the fact before it on its finding; a run naming one finding twice; a run of another routine or
+  scope than the finding's
+- a verb the finding's state disallows: a run or exit verb on an exited finding, `reopened` on a live one
+- `superseded` into itself or into a finding not live then
+- a blank `class`, `locus`, `summary` or note
+- a proposal citing a finding twice, one not opened yet or already exited at the proposal's `at`, or one of another
+  routine
+- `delivered` at or before its closure's `at`
+- a duplicate key, or an unresolved reference
+
+A held run, finding, or declared proposal `findings` list that differs is unreconciled under its field, and a new record
+whose history ties to an unreconciled one is not written either. An undeclared `findings` list is not compared.
+
+Prefixing rewrites declared garden identities and links, including run and finding keys and their same-apply links,
+person keys, and graph references to declared non-packaged graphs. Packaged graphs stay shared across prefixed copies.
+References to held records not declared in the supplied documents remain unprefixed.
 
 ## Runners
 

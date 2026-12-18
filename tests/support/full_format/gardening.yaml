@@ -25,6 +25,27 @@ cadences:
     project: default
 proposals:
   - {key: bump, routine: dependency-hygiene, class: dependency-update, at: -9d, title: Bump fastapi,
-     body: {generate: {paragraphs: 1}}, closure: {kind: accepted, item_outcome: minted, by: lee, at: -8d}}
+     body: {generate: {paragraphs: 1}}, closure: {kind: accepted, item_outcome: minted, by: lee, at: -8d, delivered: -1d},
+     findings: [stale-lock]}
   - {key: pin, routine: dependency-hygiene, class: dependency-update, at: -2d, title: Pin Node 22,
      body: The current line ends in April.}
+runs:
+  - {key: sweep-1, routine: dependency-hygiene, at: -12d}
+  - {key: sweep-2, routine: dependency-hygiene, scope: whole-repo, at: -11d, mode: delta, measurement: "12 outdated"}
+findings:
+  - key: stale-lock
+    class: outdated-dependency
+    locus: uv.lock
+    summary: The lockfile pins an outdated fastapi.
+    opened_by: sweep-1
+    facts:
+      - {kind: observed, run: sweep-2}
+  - key: old-node
+    class: outdated-runtime
+    locus: .nvmrc
+    summary: Node 18 is past its end of life.
+    opened_by: sweep-1
+    facts:
+      - {kind: gone, run: sweep-2, note: No longer pinned.}
+      - {kind: reopened, by: lee, at: -10d, note: Still pinned in CI.}
+      - {kind: superseded, by: lee, at: -9d12h, note: Tracked with the lockfile., into: stale-lock}

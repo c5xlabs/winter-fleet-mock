@@ -133,6 +133,10 @@ class DeclarationView:
                     key = routine.slug or routine.name
                     if key is not None:
                         records[("routine", routine.project, key)] = routine
+                for run in fixture.runs:
+                    records[("run", None, run.key)] = run
+                for finding in fixture.findings:
+                    records[("finding", None, finding.key)] = finding
         return cls(records)
 
 

@@ -9,6 +9,7 @@ import sqlite3
 import tomllib
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
+from dataclasses import field as default
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast
@@ -54,8 +55,18 @@ from ..domain.fixture.backlog import (
 )
 from ..domain.fixture.codebase import CodebaseHandler, HistoryForge
 from ..domain.fixture.garden_records import GardenRecords
+from ..domain.fixture.garden_run_rows import (
+    GARDEN_DELIVER,
+    FindingPlacement,
+    PlacedFact,
+    RunPlacement,
+    fact_rows,
+    finding_row,
+    link_rows,
+    run_rows,
+)
 from ..domain.fixture.gardening import GardeningHandler, GardeningSnapshot
-from ..domain.fixture.graph_structure import GraphStructure
+from ..domain.fixture.graph_structure import GraphEdge, GraphNode, GraphStructure
 from ..domain.fixture.graphs import GraphHandler
 from ..domain.fixture.models import ShellFixture
 from ..domain.fixture.persistence import (
@@ -567,6 +578,112 @@ class _Reader:
         )
 
 
+@dataclass(frozen=True)
+class _GardenHistory:
+    """The runs, findings and proposal links the store holds for a gardening apply's recorded keys."""
+
+    runs: Mapping[str, Mapping[str, object]] = default(default_factory=dict[str, Mapping[str, object]])
+    findings: Mapping[str, Mapping[str, object]] = default(default_factory=dict[str, Mapping[str, object]])
+    set_chunks: Mapping[str, str] = default(default_factory=dict[str, str])
+    links: Mapping[str, Sequence[str]] = default(default_factory=dict[str, Sequence[str]])
+
+
+def _history_skeleton(tenant: str, at: datetime) -> list[FactRow]:
+    """One row of each table a run or finding writes, to preflight its shape against the live store."""
+    placement = RunPlacement(
+        key="",
+        chunk_id="",
+        graph=GraphStructure(
+            "", "", "", (GraphNode("", "", "hub", "worker", (("", ""),), GARDEN_DELIVER),), (GraphEdge("", "", "done"),)
+        ),
+        project_id="",
+        urgency_id="",
+        scope_id="",
+        scope_slug="",
+        routine="",
+        routine_name="",
+        mode="full",
+        measurement=None,
+        at=at,
+    )
+    rows = [
+        *run_rows(placement, ()),
+        finding_row(FindingPlacement("", "", "", "", "", "", "", "")),
+        *fact_rows([PlacedFact("", "add", at)]),
+        *link_rows("", [""]),
+    ]
+    return [FactRow(row.table, {**row.values, "tenant_id": tenant}) for row in rows]
+
+
+def _read_history(store: ReadFixtureStore, records: Sequence[LedgerEntry], proposals: set[str]) -> _GardenHistory:
+    chunk_ids = {cast(str, entry.minted_id) for entry in records if entry.kind == "run"}
+    finding_ids = {cast(str, entry.minted_id) for entry in records if entry.kind == "finding"}
+    chunks = {str(row["chunk_id"]): row for row in store.query_keyed("chunks", "chunk_id", chunk_ids, {"minted_at"})}
+    refs = {
+        str(row["ref"]): str(row["chunk_id"])
+        for row in store.query_keyed("chunk_work_refs", "chunk_id", set(chunks), {"source", "ref"})
+        if row["source"] == "hub"
+    }
+    items = {
+        refs[str(row["ref"])]: row
+        for row in store.query_keyed(
+            "work_items", "ref", set(refs), {"source", "routine_name", "scope_slug", "run_mode"}
+        )
+        if row["source"] == "hub"
+    }
+    held_sets = store.query_keyed("finding_sets", "chunk_id", set(chunks), {"finding_set_id", "measurement"})
+    sets = {str(row["finding_set_id"]): str(row["chunk_id"]) for row in held_sets}
+    set_facts = sorted(
+        store.query_keyed("finding_facts", "finding_set_id", set(sets), {"id", "kind", "finding_id"}),
+        key=lambda row: cast(int, row["id"]),
+    )
+    runs: dict[str, Mapping[str, object]] = {}
+    for chunk_id, row in chunks.items():
+        item = items.get(chunk_id, {})
+        empty: Mapping[str, object] = {}
+        held_set = next((held for held in held_sets if held["chunk_id"] == chunk_id), empty)
+        runs[chunk_id] = {
+            "routine": item.get("routine_name"),
+            "scope": item.get("scope_slug"),
+            "mode": item.get("run_mode"),
+            "at": row["minted_at"],
+            "measurement": held_set.get("measurement"),
+            "operations": [
+                (fact["kind"], fact["finding_id"])
+                for fact in set_facts
+                if fact["finding_set_id"] == held_set.get("finding_set_id")
+            ],
+        }
+    columns = {"id", "kind", "recorded_at", "note", "actor", "proposal_id", "superseded_by", "finding_set_id"}
+    chains = sorted(
+        store.query_keyed("finding_facts", "finding_id", finding_ids, columns), key=lambda row: cast(int, row["id"])
+    )
+    named = {str(row["finding_set_id"]) for row in chains if row["finding_set_id"] is not None} - set(sets)
+    sets.update(
+        {
+            str(row["finding_set_id"]): str(row["chunk_id"])
+            for row in store.query_keyed("finding_sets", "finding_set_id", named, {"chunk_id"})
+        }
+    )
+    findings = {
+        str(row["finding_id"]): {
+            "class": row["class"],
+            "locus": row["locus"],
+            "summary": row["summary"],
+            "routine": row["routine_name"],
+            "scope": row["scope_slug"],
+            "facts": [fact for fact in chains if fact["finding_id"] == row["finding_id"]],
+        }
+        for row in store.query_keyed(
+            "findings", "finding_id", finding_ids, {"class", "locus", "summary", "routine_name", "scope_slug"}
+        )
+    }
+    links: dict[str, list[str]] = {}
+    for row in store.query_keyed("garden_proposal_findings", "proposal_id", proposals, {"finding_id"}):
+        links.setdefault(str(row["proposal_id"]), []).append(str(row["finding_id"]))
+    return _GardenHistory(runs, findings, sets, links)
+
+
 class _GardenReader:
     def __init__(self, reader: _Reader) -> None:
         self.reader = reader
@@ -587,7 +704,9 @@ class _GardenReader:
         proposals: dict[str, Mapping[str, object]] = {}
         closures: dict[str, Mapping[str, object]] = {}
         users: list[Mapping[str, object]] = []
-        if tenant is not None and any(kind == "proposal" for kind, _ in keys):
+        history = _GardenHistory()
+        records = [entry for entry in entries if entry.kind in {"run", "finding"} and entry.minted_id]
+        if tenant is not None and any(kind in {"proposal", "run", "finding"} for kind, _ in keys):
             store = reader.open_store()
             rows = store.query_tables(
                 {
@@ -649,12 +768,34 @@ class _GardenReader:
             )
             proposals = {str(row["proposal_id"]): row for row in rows["garden_proposals"]}
             closures = {str(row["proposal_id"]): row for row in rows["garden_proposal_closures"]}
+            if any(kind in {"run", "finding"} for kind, _ in keys):
+                store.validate_fixture_rows(_history_skeleton(tenant, reader.instant))
+                history = _read_history(store, records, set(proposals))
             users = rows["users"]
             user_ids = {str(row["id"]) for row in users}
             people = {key: value for key, value in people.items() if value in user_ids}
+        graphs = reader.graphs()
+        routines = cast(list[Mapping[str, object]], config.get("routines", []))
         return GardeningSnapshot(
             config=config,
-            graphs=reader.graphs(),
+            graphs=graphs,
+            graph_structures=reader.graph_structures(
+                frozenset(str(row["graph_name"]) for row in routines if row.get("graph_name") in graphs)
+                | frozenset(name for kind, name in keys if kind == "routine-graph" and name in graphs)
+            )
+            if any(kind == "run" for kind, _ in keys)
+            else {},
+            record_ids={
+                (entry.kind, entry.key): cast(str, entry.minted_id) for entry in records if entry.state == "done"
+            },
+            record_pending={
+                (entry.kind, entry.key): cast(str, entry.minted_id) for entry in records if entry.state == "pending"
+            },
+            record_times={(entry.kind, entry.key): entry.created_at for entry in records},
+            runs=history.runs,
+            findings=history.findings,
+            set_chunks=history.set_chunks,
+            links=history.links,
             proposals=proposals,
             closures=closures,
             person_ids=people,
@@ -1123,16 +1264,21 @@ def _store_inputs(
     for (kind, key), minted_id in written.items():
         (issues if kind == "issue" else chunks)[key] = minted_id
     writing = [item for item in intentions if item.kind == "chunk" and "graph" in item.context]
-    names = frozenset(str(item.context["graph"]) for item in writing)
+    runs = [item for item in intentions if item.kind == "run" and item.action == "create"]
+    names = frozenset(str(item.context["graph"]) for item in [*writing, *runs])
     work = {ref.key for item in writing for ref in cast(Sequence[WorkRef], item.context["work"])}
     graphs = collaborators.read_graph_structures(loaded.environment.hub_url, tenant, names) if names else {}
     project_ids = {identity for (kind, _), identity in base.hub_ids.items() if kind == "project"}
     created: dict[str, datetime] = {}
     links: dict[tuple[str, str], datetime] = {}
     hub_refs: dict[str, str] = {}
+    scopes: dict[tuple[str, str], str] = {}
     if names and project_ids:
         access = collaborators.open_store(loaded.environment, tenant)
         try:
+            if runs:
+                for row in access.reader.query_tables({"scopes": {"scope_id", "slug", "project_id"}})["scopes"]:
+                    scopes[(str(row["project_id"]), str(row["slug"]))] = str(row["scope_id"])
             items = {chunk: key for key, chunk in chunks.items() if key in work}
             for row in access.reader.query_keyed(
                 "chunk_work_refs", "chunk_id", set(items), {"chunk_id", "source", "ref"}
@@ -1161,6 +1307,7 @@ def _store_inputs(
         graphs=graphs,
         project_created=created,
         source_links=links,
+        scopes=scopes,
     )
 
 
@@ -1370,7 +1517,7 @@ def _write(
         for access in opened:
             access.close()
 
-    proposals = [item for item in plan.intentions if item.kind == "proposal"]
+    proposals = [item for item in plan.intentions if item.kind in {"proposal", "finding"}]
     intentions = plan.intentions
     if proposals:
         project_ids = collaborators.read_hub_ids(environment.hub_url, tenant, {"project"})
@@ -1386,6 +1533,15 @@ def _write(
                     person_ids[item.key] = str(identity)
         resolved: list[Intention] = []
         for item in plan.intentions:
+            if item.kind == "finding" and item.action == "create":
+                actors: dict[str, str] = {}
+                for key in cast(Sequence[str], item.context["actor_keys"]):
+                    actor_id = person_ids.get(key) or cast(Mapping[str, str], item.context["actor_ids"]).get(key)
+                    if actor_id is None:
+                        raise HubRefusal(f"hub identity missing for person {key}")
+                    actors[key] = actor_id
+                resolved.append(replace(item, context={**item.context, "actor_ids": actors}))
+                continue
             if item.kind != "proposal":
                 resolved.append(item)
                 continue

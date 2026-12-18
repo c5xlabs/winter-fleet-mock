@@ -1,4 +1,5 @@
-# Scopes, routines, and cadences (records of the hub's config document), and garden proposals.
+# Scopes, routines, and cadences (records of the hub's config document), garden proposals, and four weekly
+# dependency-hygiene sweeps with the findings they left.
 fixture: 1
 kind: gardening
 name: hygiene
@@ -23,7 +24,8 @@ cadences:
 
 proposals:
   - {key: bump-fastapi, routine: dependency-hygiene, class: dependency-update, at: -2d,
-     title: Bump fastapi 0.115 to 0.118, body: "Two security advisories fixed upstream; no breaking changes in the changelog."}
+     title: Bump fastapi 0.115 to 0.118, body: "Two security advisories fixed upstream; no breaking changes in the changelog.",
+     findings: [fastapi-advisory]}
   - {key: quarantine-cart-test, routine: flaky-tests, class: flaky-test, at: -1d,
      title: Quarantine test_cart_concurrent_update, body: "Failed 6 of the last 40 runs, always on the same race."}
   - {key: pin-node, routine: dependency-hygiene, class: dependency-update, at: -9d,
@@ -33,3 +35,103 @@ proposals:
      closure: {kind: accepted, item_outcome: minted, by: lee, at: -11d}}
   - {key: drop-pytest-xdist, routine: dependency-hygiene, class: dependency-update, at: -15d,
      title: Drop pytest-xdist, body: {generate: {paragraphs: 1}}, closure: {kind: accepted, item_outcome: declined, by: dana, at: -14d}}
+  - {key: bump-uvicorn, routine: dependency-hygiene, class: dependency-update, at: -18d,
+     title: Bump uvicorn 0.30 to 0.34, body: "Three minor releases behind; the changelog lists no breaking changes.",
+     closure: {kind: accepted, item_outcome: minted, by: lee, at: -17d, delivered: -15d}, findings: [uvicorn-outdated]}
+
+runs:
+  - {key: sweep-1, routine: dependency-hygiene, at: -26d, measurement: "41 outdated"}
+  - {key: sweep-2, routine: dependency-hygiene, at: -19d, mode: delta, measurement: "37 outdated"}
+  - {key: sweep-3, routine: dependency-hygiene, at: -12d, mode: delta, measurement: "33 outdated"}
+  - {key: sweep-4, routine: dependency-hygiene, at: -5d, mode: delta, measurement: "35 outdated"}
+
+findings:
+  - key: fastapi-advisory
+    class: security-advisory
+    locus: pyproject.toml
+    summary: fastapi 0.115 is affected by two published advisories.
+    opened_by: sweep-1
+    facts:
+      - {kind: observed, run: sweep-2}
+      - {kind: observed, run: sweep-3}
+      - {kind: observed, run: sweep-4}
+  - key: requests-unpinned
+    class: unpinned-dependency
+    locus: requirements-dev.txt
+    summary: requests is installed without a version bound.
+    opened_by: sweep-1
+    facts:
+      - {kind: gone, run: sweep-2, note: Pinned by a contributor's lockfile refresh.}
+      - {kind: observed, run: sweep-3}
+  - key: uvicorn-outdated
+    class: outdated-dependency
+    locus: uv.lock
+    summary: uvicorn is three minor releases behind.
+    opened_by: sweep-1
+    facts:
+      - {kind: observed, run: sweep-2}
+  - key: left-pad
+    class: unused-dependency
+    locus: web/package.json
+    summary: left-pad is declared but never imported.
+    opened_by: sweep-2
+    facts:
+      - {kind: resolved, by: dana, at: -16d, note: Removed in the cart rewrite.}
+  - key: moment-js
+    class: outdated-dependency
+    locus: web/package.json
+    summary: moment is in maintenance mode upstream.
+    opened_by: sweep-1
+    facts:
+      - {kind: wont-fix, by: lee, at: -24d, note: Replacing it means touching every date picker; not worth it yet.}
+  - key: pydantic-major
+    class: outdated-dependency
+    locus: pyproject.toml
+    summary: pydantic is a major version behind.
+    opened_by: sweep-1
+    facts:
+      - {kind: observed, run: sweep-2}
+      - {kind: observed, run: sweep-3}
+      - {kind: observed, run: sweep-4}
+  - key: pydantic-v1-shim
+    class: deprecated-api
+    locus: src/toy_api/models.py
+    summary: Models still import through the pydantic.v1 compatibility shim.
+    opened_by: sweep-1
+    facts:
+      - {kind: superseded, by: dana, at: -20d, note: Goes away with the major upgrade., into: pydantic-major}
+  - key: six-unused
+    class: unused-dependency
+    locus: pyproject.toml
+    summary: six is declared but never imported.
+    opened_by: sweep-2
+    facts:
+      - {kind: gone, run: sweep-3, note: No longer declared.}
+  - key: node-eol
+    class: outdated-runtime
+    locus: .nvmrc
+    summary: Node 18 is past its end of life.
+    opened_by: sweep-1
+    facts:
+      - {kind: observed, run: sweep-2}
+      - {kind: observed, run: sweep-3}
+      - {kind: gone, run: sweep-4, note: Pinned to Node 22 LTS.}
+  - key: gpl-transitive
+    class: license
+    locus: uv.lock
+    summary: A transitive dependency is GPL-3.0 licensed.
+    opened_by: sweep-3
+    facts:
+      - {kind: observed, run: sweep-4}
+  - key: httpx-advisory
+    class: security-advisory
+    locus: uv.lock
+    summary: httpx 0.27 is affected by a published advisory.
+    opened_by: sweep-3
+    facts:
+      - {kind: observed, run: sweep-4}
+  - key: pytest-major
+    class: outdated-dependency
+    locus: pyproject.toml
+    summary: pytest is a major version behind.
+    opened_by: sweep-4

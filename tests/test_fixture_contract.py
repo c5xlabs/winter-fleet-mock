@@ -9,6 +9,7 @@ from typing import Any, get_args
 import pytest
 
 from blizzard_mock.mock_data.domain.fixture import enums
+from blizzard_mock.mock_data.domain.fixture.garden_history import FINDING_TRANSITIONS
 from blizzard_mock.mock_data.domain.hub.chunk_seed import ESCALATION_CAUSES, STATUSES
 from blizzard_mock.mock_data.domain.runner.lease_seed import PUBLISHED_REASONS
 from blizzard_mock.mock_data.domain.runner.outbound_fact_seed import RUNNER_LOCALLY_PAUSED
@@ -24,6 +25,7 @@ symbols = {
     "Lever": "blizzard.foundation.declared_lever:DeclaredLever",
     "ClosureKind": "blizzard.foundation.garden_proposals:GardenProposalClosureKind",
     "ItemOutcome": "blizzard.foundation.garden_proposals:GardenProposalItemOutcome",
+    "FindingFactKind": "blizzard.foundation.findings:FindingFactKind",
     "Role": "blizzard.auth_core:Role",
     "MissReason": "blizzard.foundation.subscription_miss:SampleMissReason",
     "Priority": "blizzard.foundation.work_items:WorkItemPriority",
@@ -46,6 +48,8 @@ from blizzard.foundation.event_log import EVENT_LOG_SEVERITY
 result["severity_map"] = {key: value.value for key, value in EVENT_LOG_SEVERITY.items()}
 from blizzard.foundation.fact_kinds import RUNNER_LOCALLY_PAUSED
 result["paused_report"] = RUNNER_LOCALLY_PAUSED
+from blizzard.hub.domain.garden.findings.model import FINDING_TRANSITIONS
+result["finding_transitions"] = {kind: sorted(states) for kind, states in FINDING_TRANSITIONS.items()}
 print(json.dumps(result))
 """
 
@@ -65,6 +69,7 @@ def _assert_parity(real: dict[str, Any]) -> None:
         "Lever",
         "ClosureKind",
         "ItemOutcome",
+        "FindingFactKind",
         "MissReason",
         "Priority",
         "LandingPolicy",
@@ -79,6 +84,8 @@ def _assert_parity(real: dict[str, Any]) -> None:
     assert set(STATUSES) == set(real["Status"])
     assert set(ESCALATION_CAUSES) == set(real["EscalationCause"])
     assert real["severity_map"] == enums.EVENT_LOG_SEVERITY
+    mirrored = {kind: sorted(states) for kind, states in FINDING_TRANSITIONS.items()}
+    assert real["finding_transitions"] == mirrored, "finding transitions differ"
 
 
 def test_vocabulary_contract() -> None:
@@ -89,6 +96,20 @@ def test_guard_detects_divergence() -> None:
     real = _authoritative()
     real["UsageKind"] = [*real["UsageKind"], "future"]
     with pytest.raises(AssertionError, match="UsageKind vocabulary differs"):
+        _assert_parity(real)
+
+
+def test_guard_detects_finding_vocabulary_divergence() -> None:
+    real = _authoritative()
+    real["FindingFactKind"] = [*real["FindingFactKind"], "future"]
+    with pytest.raises(AssertionError, match="FindingFactKind vocabulary differs"):
+        _assert_parity(real)
+
+
+def test_guard_detects_finding_transition_divergence() -> None:
+    real = _authoritative()
+    real["finding_transitions"]["reopened"] = [*real["finding_transitions"]["reopened"], "live"]
+    with pytest.raises(AssertionError, match="finding transitions differ"):
         _assert_parity(real)
 
 

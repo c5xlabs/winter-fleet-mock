@@ -37,5 +37,8 @@ MIGRATION_PREFIX = "mg"
 USER_PREFIX = "usr"
 GARDEN_PROPOSAL_PREFIX = "gprop"
 SCOPE_PREFIX = "scp"
+FINDING_PREFIX = "fin"
+FINDING_SET_PREFIX = "fins"
+WORK_ITEM_PREFIX = "wi"
 #: A fixture event: no hub concept, only the key its row's ``detail`` carries.
 EVENT_PREFIX = "evt"
