@@ -185,9 +185,11 @@ def test_each_refusal_names_the_file_and_line(change: Callable[[str], str], need
         plan(text)
 
 
-def test_the_base_world_plans_and_writes_no_run_or_finding_intention_yet() -> None:
+def test_the_base_world_plans_a_create_for_each_run_and_finding() -> None:
     result = plan(GARDEN)
-    assert {intention.kind for intention in result.intentions} == {"scope", "routine"}
+    planned = {(intention.kind, intention.key): intention.action for intention in result.intentions}
+    assert {key for kind, key in planned if kind == "run"} == {"r1", "r2", "r3"}
+    assert all(action == "create" for (kind, _), action in planned.items() if kind in {"run", "finding"})
 
 
 def test_delivered_is_only_valid_on_a_minted_accept() -> None:
@@ -273,8 +275,8 @@ def test_two_prefixes_plan_the_same_history() -> None:
 
 
 def test_proposal_findings_reach_the_plan_only_when_declared() -> None:
-    plain = plan(_proposal("at: -1h")(GARDEN)).intentions[-1]
-    linked = plan(_proposal("at: -1h, findings: [f1]")(GARDEN)).intentions[-1]
+    plain = next(i for i in plan(_proposal("at: -1h")(GARDEN)).intentions if i.kind == "proposal")
+    linked = next(i for i in plan(_proposal("at: -1h, findings: [f1]")(GARDEN)).intentions if i.kind == "proposal")
     assert "findings" not in plain.value and linked.value["findings"] == ["f1"]
 
 

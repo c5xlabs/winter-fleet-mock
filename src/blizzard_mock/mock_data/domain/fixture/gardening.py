@@ -1,8 +1,12 @@
-"""Plan garden configuration and historical proposals without writing either."""
+"""Plan garden configuration, historical proposals, routine runs and their findings without writing any of them.
+
+Runs and findings are judged as one history (``garden_history``) and compared with what the store holds for the
+same keys; a record whose history ties to an unreconciled one is not written either.
+"""
 
 import re
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol, cast
 
@@ -10,8 +14,10 @@ from pydantic import BaseModel
 
 from .application import ApplicationPlan, ApplicationRefusal, DeclarationView, Difference, Document, Intention
 from .fillers.text import generate_text
-from .garden_history import FactInput, FindingInput, ProposalInput, RunInput, replay
-from .models import GardeningFixture, Gone, Observed, Person, Superseded
+from .garden_history import FactInput, FactRecord, FindingInput, History, ProposalInput, RunInput, replay
+from .garden_run_rows import GARDEN_DELIVER, deliver_step, delivery_label
+from .graph_structure import GraphStructure
+from .models import Finding, GardeningFixture, Gone, Observed, Person, Superseded
 from .models.configuration import Cadence, Routine
 from .time import resolve_fixture_instant
 
@@ -82,6 +88,216 @@ class GardeningSnapshot:
     instant: datetime = datetime(1970, 1, 1, tzinfo=UTC)
     users: Sequence[Mapping[str, object]] = ()
     pending_routine_names: Mapping[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
+    #: Each readable routine graph's structure by graph name.
+    graph_structures: Mapping[str, GraphStructure] = field(default_factory=dict[str, GraphStructure])
+    #: Run and finding ids by ``(kind, key)``: recorded done, still pending, and when each was first reserved.
+    record_ids: Mapping[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
+    record_pending: Mapping[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
+    record_times: Mapping[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
+    #: Held runs by chunk id: ``routine``, ``scope``, ``mode``, ``at``, ``measurement`` and ``operations``, each
+    #: operation a ``(fact kind, finding id)`` of the run's finding set.
+    runs: Mapping[str, Mapping[str, object]] = field(default_factory=dict[str, Mapping[str, object]])
+    #: Held findings by finding id: ``class``, ``locus``, ``summary``, ``routine``, ``scope`` and ``facts``, each fact
+    #: its row in insertion order.
+    findings: Mapping[str, Mapping[str, object]] = field(default_factory=dict[str, Mapping[str, object]])
+    #: A held finding set's run chunk, by finding set id.
+    set_chunks: Mapping[str, str] = field(default_factory=dict[str, str])
+    #: The finding ids a held proposal answers, by proposal id.
+    links: Mapping[str, Sequence[str]] = field(default_factory=dict[str, Sequence[str]])
+
+
+def _identity(snapshot: GardeningSnapshot, kind: str, key: str) -> tuple[str | None, bool]:
+    """A run's or finding's id, reserved or recorded, and whether the store holds its rows.
+
+    A recorded id whose rows are gone is dropped, so the record is written again under a new one."""
+    held = snapshot.runs if kind == "run" else snapshot.findings
+    pending = snapshot.record_pending.get((kind, key))
+    if pending is not None:
+        return pending, pending in held
+    done = snapshot.record_ids.get((kind, key))
+    if done is not None and done in held:
+        return done, True
+    return None, False
+
+
+def _op(kind: object) -> str:
+    """The delta entry a run's finding fact stands for; a ``gone`` settled to ``resolved`` is still a ``gone``."""
+    return str(kind) if kind in {"add", "observed"} else "gone"
+
+
+def _plan_history(
+    history: History,
+    run_values: Mapping[str, tuple[Mapping[str, object], Mapping[str, object]]],
+    finding_models: Mapping[str, Finding],
+    snapshot: GardeningSnapshot,
+    person_ids: Mapping[str, str],
+    record_keys: Mapping[tuple[str, str], str],
+    proposal_ids: Mapping[str, str],
+    proposal_keys: Mapping[str, str],
+) -> tuple[tuple[Intention, ...], list[Difference]]:
+    """One intention per run and finding, each compared whole with the rows the store holds for its key."""
+    intentions: list[Intention] = []
+    differences: list[Difference] = []
+
+    def action(kind: str, key: str, identity: str | None, present: bool, changes: list[Difference]) -> str:
+        if not present:
+            return "create"
+        differences.extend(changes)
+        if changes:
+            return "unreconciled"
+        return "unchanged" if snapshot.record_ids.get((kind, key)) == identity else "adopt"
+
+    def compare(kind: str, key: str, expected: Mapping[str, object], actual: Mapping[str, object]) -> list[Difference]:
+        return [
+            _difference(kind, key, name, actual.get(name), value)
+            for name, value in expected.items()
+            if actual.get(name) != value
+        ]
+
+    for key, (run_value, context) in run_values.items():
+        value = dict(run_value)
+        operations = history.operations[key]
+        expected = {**value, "operations": sorted([op.op, op.finding] for op in operations)}
+        identity, present = _identity(snapshot, "run", key)
+        changes: list[Difference] = []
+        if present:
+            held = snapshot.runs[cast(str, identity)]
+            actual = {
+                **{name: held.get(name) for name in ("routine", "scope", "mode", "measurement")},
+                "at": _utc(held.get("at")),
+                "operations": sorted(
+                    [_op(kind), record_keys.get(("finding", str(finding)), str(finding))]
+                    for kind, finding in cast(Sequence[tuple[object, object]], held.get("operations") or ())
+                ),
+            }
+            changes = compare("run", key, expected, actual)
+        run_context: dict[str, object] = {**context, "operations": operations}
+        if identity is not None:
+            run_context["id"] = identity
+        intentions.append(
+            Intention(
+                "run",
+                key,
+                action("run", key, identity, present, changes),
+                {**value, "at": cast(datetime, value["at"]).isoformat()},
+                run_context,
+            )
+        )
+
+    facts: dict[str, list[tuple[int, FactRecord]]] = {}
+    for ordinal, fact in enumerate(history.facts):
+        facts.setdefault(fact.finding, []).append((ordinal, fact))
+
+    def expected_fact(fact: FactRecord) -> dict[str, object]:
+        note = fact.note
+        if fact.kind == "delivered":
+            note = delivery_label(proposal_ids.get(cast(str, fact.proposal), cast(str, fact.proposal)))
+        return {
+            "kind": fact.kind,
+            "at": fact.at,
+            "note": note,
+            "actor": person_ids.get(fact.actor, fact.actor) if fact.actor is not None else None,
+            "run": fact.run,
+            "into": fact.into,
+            "proposal": fact.proposal,
+        }
+
+    def held_fact(row: Mapping[str, object]) -> dict[str, object]:
+        chunk = snapshot.set_chunks.get(str(row.get("finding_set_id")))
+        into, proposal = row.get("superseded_by"), row.get("proposal_id")
+        return {
+            "kind": row.get("kind"),
+            "at": _utc(row.get("recorded_at")),
+            "note": row.get("note"),
+            "actor": row.get("actor"),
+            "run": None if chunk is None else record_keys.get(("run", chunk), chunk),
+            "into": None if into is None else record_keys.get(("finding", str(into)), into),
+            "proposal": None if proposal is None else proposal_keys.get(str(proposal), proposal),
+        }
+
+    for key, finding in finding_models.items():
+        routine, scope = history.homes[key]
+        chain = facts.get(key, [])
+        value = {
+            "class": finding.class_,
+            "locus": finding.locus,
+            "summary": finding.summary,
+            "opened_by": finding.opened_by,
+        }
+        identity, present = _identity(snapshot, "finding", key)
+        changes = []
+        if present:
+            held = snapshot.findings[cast(str, identity)]
+            expected = {
+                "class": finding.class_,
+                "locus": finding.locus,
+                "summary": finding.summary,
+                "routine": routine,
+                "scope": scope,
+                "facts": [expected_fact(fact) for _, fact in chain],
+            }
+            actual = {
+                **{name: held.get(name) for name in ("class", "locus", "summary", "routine", "scope")},
+                "facts": [held_fact(row) for row in cast(Sequence[Mapping[str, object]], held.get("facts") or ())],
+            }
+            changes = compare("finding", key, expected, actual)
+        finding_context: dict[str, object] = {
+            "project": run_values[finding.opened_by][1]["project"],
+            "routine": routine,
+            "scope": scope,
+            "facts": tuple(chain),
+            "actor_keys": tuple(sorted({fact.actor for _, fact in chain if fact.actor is not None})),
+            "actor_ids": {
+                actor: person_ids[actor]
+                for _, fact in chain
+                if (actor := fact.actor) is not None and actor in person_ids
+            },
+        }
+        if identity is not None:
+            finding_context["id"] = identity
+        intentions.append(
+            Intention("finding", key, action("finding", key, identity, present, changes), value, finding_context)
+        )
+    return tuple(intentions), differences
+
+
+def _block_ties(intentions: tuple[Intention, ...], history: History) -> tuple[Intention, ...]:
+    """Hold back every record the plan would write whose history ties, however indirectly, to an unreconciled one."""
+    ties: dict[tuple[str, str], set[tuple[str, str]]] = {}
+
+    def tie(one: tuple[str, str], other: tuple[str, str]) -> None:
+        ties.setdefault(one, set()).add(other)
+        ties.setdefault(other, set()).add(one)
+
+    for run, operations in history.operations.items():
+        for operation in operations:
+            tie(("run", run), ("finding", operation.finding))
+    for fact in history.facts:
+        if fact.into is not None:
+            tie(("finding", fact.finding), ("finding", fact.into))
+        if fact.proposal is not None:
+            tie(("finding", fact.finding), ("proposal", fact.proposal))
+    for item in intentions:
+        if item.kind == "proposal":
+            for key in cast(Sequence[str], item.context.get("finding_keys", ())):
+                tie(("proposal", item.key), ("finding", key))
+    pending = [
+        (item.kind, item.key)
+        for item in intentions
+        if item.action == "unreconciled" and item.kind in {"run", "finding", "proposal"}
+    ]
+    blocked = set(pending)
+    while pending:
+        for other in ties.get(pending.pop(), set()):
+            if other not in blocked:
+                blocked.add(other)
+                pending.append(other)
+    return tuple(
+        replace(item, action="unreconciled")
+        if (item.kind, item.key) in blocked and item.action in {"create", "adopt"}
+        else item
+        for item in intentions
+    )
 
 
 class GardeningReader(Protocol):
@@ -153,6 +369,9 @@ class GardeningHandler:
                 for section, kind in (("scopes", "scope"), ("routines", "routine"), ("cadences", "cadence"))
                 for record in getattr(fixture, section)
             ]
+            + [("run", run.key) for fixture in fixtures for run in fixture.runs]
+            + [("routine-graph", routine.graph_name) for fixture in fixtures for routine in fixture.routines]
+            + [("finding", finding.key) for fixture in fixtures for finding in fixture.findings]
         )
         snapshot = self._reader.snapshot(keys)
         person_ids = dict(snapshot.person_ids)
@@ -240,6 +459,27 @@ class GardeningHandler:
             default = str(row.get("default_scope_slug"))
             return default, frozenset([*(str(s) for s in cast(list[object], row.get("scopes") or [])), default])
 
+        settings = cast(Mapping[str, object], snapshot.config.get("settings") or {})
+        tenant_urgency = str(settings.get("default_urgency") or "standard")
+
+        def routine_run(routine: str, project: str) -> dict[str, object]:
+            """What a run's rows name of its routine: its graph, urgency and display name."""
+            record = declared.get(("routine", project, routine))
+            if isinstance(record, Routine):
+                graph, urgency, name = record.graph_name, record.default_urgency, record.name
+            else:
+                row = held[("routine", project, routine)]
+                graph, urgency, name = row.get("graph_name"), row.get("default_urgency"), row.get("name")
+            return {
+                "graph": str(graph),
+                "urgency": str(urgency or tenant_urgency),
+                "routine_name": str(name or routine),
+            }
+
+        # A history is anchored where its first record was reserved, so a rerun resolves the same instants.
+        anchors = [snapshot.record_times[key] for key in sorted(keys) if key in snapshot.record_times]
+        history_anchor = datetime.fromisoformat(min(anchors)) if anchors else snapshot.instant
+
         intentions: list[Intention] = []
         differences: list[Difference] = []
         for document, section, index, kind, project, key, model in entries:
@@ -295,6 +535,7 @@ class GardeningHandler:
         runs: list[RunInput] = []
         findings: list[FindingInput] = []
         links: list[ProposalInput] = []
+        run_values: dict[str, tuple[dict[str, object], dict[str, object]]] = {}
         for document, fixture in zip(documents, fixtures, strict=True):
             for index, run in enumerate(fixture.runs):
                 where = document.location(("runs", index))
@@ -302,8 +543,25 @@ class GardeningHandler:
                 default_scope, scopes = routine_scopes(run.routine, project)
                 scope = run.scope or default_scope
                 require("scope", scope, project, document.location(("runs", index, "scope")))
-                at = _time(run.at, snapshot.instant, document.location(("runs", index, "at")))
+                at = _time(run.at, history_anchor, document.location(("runs", index, "at")))
                 runs.append(RunInput(run.key, run.routine, scope, scopes, at, run.mode, where))
+                routine_context = routine_run(run.routine, project)
+                structure = snapshot.graph_structures.get(str(routine_context["graph"]))
+                if structure is not None and deliver_step(structure) is None:
+                    raise ApplicationRefusal(
+                        f"{where}: routine {run.routine}'s graph {routine_context['graph']} has no {GARDEN_DELIVER}"
+                        " node to deliver its finding set"
+                    )
+                run_values[run.key] = (
+                    {
+                        "routine": run.routine,
+                        "scope": scope,
+                        "at": at,
+                        "mode": run.mode,
+                        "measurement": run.measurement,
+                    },
+                    {"project": project, **routine_context},
+                )
             for index, finding in enumerate(fixture.findings):
                 facts: list[FactInput] = []
                 for position, fact in enumerate(finding.facts):
@@ -319,7 +577,7 @@ class GardeningHandler:
                                 fact.kind,
                                 where,
                                 actor=fact.by,
-                                at=_time(fact.at, snapshot.instant, where),
+                                at=_time(fact.at, history_anchor, where),
                                 note=fact.note,
                                 into=fact.into if isinstance(fact, Superseded) else None,
                             )
@@ -337,6 +595,15 @@ class GardeningHandler:
                     )
                 )
 
+        record_keys = {
+            **{(kind, identity): key for (kind, key), identity in snapshot.record_ids.items()},
+            **{(kind, identity): key for (kind, key), identity in snapshot.record_pending.items()},
+        }
+        proposal_keys = {
+            **{identity: key for key, identity in snapshot.ledger_ids.items()},
+            **{identity: key for key, identity in snapshot.pending_ids.items()},
+        }
+        proposal_ids: dict[str, str] = {}
         for document, fixture in zip(documents, fixtures, strict=True):
             for index, proposal in enumerate(fixture.proposals):
                 where = document.location(("proposals", index))
@@ -397,6 +664,8 @@ class GardeningHandler:
                 }
                 if identity:
                     context["id"] = identity
+                    proposal_ids[proposal.key] = identity
+                context["finding_keys"] = tuple(proposal.findings)
                 current = snapshot.proposals.get(identity or "")
                 if current is None:
                     intentions.append(Intention("proposal", proposal.key, "create", value, context))
@@ -438,10 +707,30 @@ class GardeningHandler:
                     )
                     if normalized != expected_closure:
                         changes.append(_difference("proposal", proposal.key, "closure", normalized, expected_closure))
+                if "findings" in proposal.model_fields_set:
+                    held_links = sorted(
+                        record_keys.get(("finding", finding_id), finding_id)
+                        for finding_id in snapshot.links.get(identity or "", ())
+                    )
+                    if held_links != sorted(proposal.findings):
+                        changes.append(
+                            _difference("proposal", proposal.key, "findings", held_links, sorted(proposal.findings))
+                        )
                 differences.extend(changes)
                 action = (
                     "unreconciled" if changes else ("unchanged" if proposal.key in snapshot.ledger_ids else "adopt")
                 )
                 intentions.append(Intention("proposal", proposal.key, action, value, context))
-        replay(runs, findings, links, snapshot.instant)
-        return ApplicationPlan(tuple(intentions), tuple(differences))
+        history = replay(runs, findings, links, snapshot.instant)
+        planned, found = _plan_history(
+            history,
+            run_values,
+            {finding.key: finding for fixture in fixtures for finding in fixture.findings},
+            snapshot,
+            person_ids,
+            record_keys,
+            proposal_ids,
+            proposal_keys,
+        )
+        differences.extend(found)
+        return ApplicationPlan(_block_ties(tuple(intentions) + planned, history), tuple(differences))
