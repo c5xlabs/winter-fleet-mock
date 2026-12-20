@@ -32,7 +32,7 @@ class EnvelopeChoice(BaseModel):
 
 class RotatePolicyView(BaseModel):
     """A declared session's rotation bounds — mirrors
-    ``blizzard.wire.envelope.RotatePolicyView``."""
+    ``winter_fleet.wire.envelope.RotatePolicyView``."""
 
     max_context_tokens: int | None = None
     max_transcript_bytes: int | None = None
@@ -74,7 +74,7 @@ class NodeConfig(BaseModel):
 
 class GraphArtifact(BaseModel):
     """One graph-scoped artifact baked into the mint — mirrors
-    ``blizzard.wire.envelope.GraphArtifact``."""
+    ``winter_fleet.wire.envelope.GraphArtifact``."""
 
     name: str
     kind: str
@@ -83,7 +83,7 @@ class GraphArtifact(BaseModel):
 
 class SystemArtifactView(BaseModel):
     """One published ``ArtifactScope.SYSTEM`` document — mirrors
-    ``blizzard.wire.system_artifact.SystemArtifactView``."""
+    ``winter_fleet.wire.system_artifact.SystemArtifactView``."""
 
     name: str
     content: str
@@ -207,7 +207,7 @@ class HubAdvanceResponse(BaseModel):
 
 
 class UrgencyRef(BaseModel):
-    """The urgency a chunk carries, by id and slug — mirrors ``blizzard.wire.urgency.UrgencyRef``."""
+    """The urgency a chunk carries, by id and slug — mirrors ``winter_fleet.wire.urgency.UrgencyRef``."""
 
     urgency_id: str
     slug: str
@@ -252,12 +252,12 @@ class ChunkDetail(BaseModel):
 
 
 class ChunkUsageTotalView(ChunkCostSpec):
-    """A chunk's derived usage/cost total — mirrors ``blizzard.wire.chunk.ChunkUsageTotalView``;
+    """A chunk's derived usage/cost total — mirrors ``winter_fleet.wire.chunk.ChunkUsageTotalView``;
     zero when nothing was seeded."""
 
 
 class ChunkStatusView(BaseModel):
-    """One chunk's tick-relevant status — mirrors ``blizzard.wire.chunk.ChunkStatusView``,
+    """One chunk's tick-relevant status — mirrors ``winter_fleet.wire.chunk.ChunkStatusView``,
     the slim batch projection ``GET /api/fleet/chunk-statuses`` returns. Carries only the
     fields the mock can derive from ``ChunkState``; ``pause``/``restart_epochs``/``decision``
     are omitted, as in :class:`ChunkDetail`. ``cost`` is the seeded total, else zero."""
@@ -339,7 +339,7 @@ class ExternalSubscriptionUsageWindowView(BaseModel):
 
 class SubscriptionUsageView(BaseModel):
     """One reported subscription's newest sampled usage, carrying its identity —
-    mirrors ``blizzard.wire.runner.SubscriptionUsageView``.
+    mirrors ``winter_fleet.wire.runner.SubscriptionUsageView``.
     ``sampled_at`` is ``None`` for a miss-only row — ``condition``
     carries the reason in that case, and ``windows`` is empty."""
 
@@ -357,7 +357,7 @@ class SubscriptionUsageView(BaseModel):
 
 class RunnerCapabilityView(BaseModel):
     """One harness binding a registered runner reported it can execute —
-    mirrors ``blizzard.wire.runner.RunnerCapability``, the output counterpart to
+    mirrors ``winter_fleet.wire.runner.RunnerCapability``, the output counterpart to
     ``deps.RunnerCapabilityBody``."""
 
     harness_id: str
@@ -369,7 +369,7 @@ class RunnerCapabilityView(BaseModel):
 
 
 class ServedProjectView(BaseModel):
-    """One entry of the projects a runner serves — mirrors ``blizzard.wire.runner.ServedProjectView``: the
+    """One entry of the projects a runner serves — mirrors ``winter_fleet.wire.runner.ServedProjectView``: the
     ``entry`` as declared, a project id or slug, and the project it resolves to in the runner's tenant;
     ``project_id``, ``slug``, ``name`` and ``color`` are ``None`` for an entry no project answers to."""
 
@@ -382,7 +382,7 @@ class ServedProjectView(BaseModel):
 
 
 class RunnerBindingView(BaseModel):
-    """A runner's binding as the hub holds it — mirrors ``blizzard.wire.runner.RunnerBindingView``.
+    """A runner's binding as the hub holds it — mirrors ``winter_fleet.wire.runner.RunnerBindingView``.
     ``workspace_unreported`` is derived on read from the host's latest report."""
 
     project: str
@@ -391,7 +391,7 @@ class RunnerBindingView(BaseModel):
 
 
 class RunnerDecliningView(BaseModel):
-    """One throttle a runner reported as saying no — mirrors ``blizzard.wire.runner.RunnerDecliningView``."""
+    """One throttle a runner reported as saying no — mirrors ``winter_fleet.wire.runner.RunnerDecliningView``."""
 
     lever_kind: str
     detail: str
@@ -458,7 +458,7 @@ class RunnerVersionProblem(RunnerVersionRefusal):
 
 
 class RunnerRegistrationResponse(BaseModel):
-    """Mirrors ``blizzard.wire.runner.RunnerRegistrationResponse`` — the id the caller's token
+    """Mirrors ``winter_fleet.wire.runner.RunnerRegistrationResponse`` — the id the caller's token
     names, the name the registration recorded, whether it was the first since the add, and the
     tenant the runner serves, with the projects it serves there. Registration doubles as the
     heartbeat, so a renamed tenant or project reaches the runner on its next tick."""
@@ -482,7 +482,7 @@ class RunnerRegistrationResponse(BaseModel):
 
 
 class RunnerAddResponse(BaseModel):
-    """Mirrors ``blizzard.wire.runner.RunnerAddResponse`` — the minted id and its bearer token,
+    """Mirrors ``winter_fleet.wire.runner.RunnerAddResponse`` — the minted id and its bearer token,
     returned once."""
 
     runner_id: str
@@ -491,21 +491,21 @@ class RunnerAddResponse(BaseModel):
 
 
 class RunnerEnrollmentResponse(BaseModel):
-    """Mirrors ``blizzard.wire.runner.RunnerEnrollmentResponse`` — a rotated token, returned once."""
+    """Mirrors ``winter_fleet.wire.runner.RunnerEnrollmentResponse`` — a rotated token, returned once."""
 
     runner_id: str
     token: str
 
 
 class HostRunnerView(BaseModel):
-    """Mirrors ``blizzard.wire.host.HostRunnerView`` — one runner standing under a host."""
+    """Mirrors ``winter_fleet.wire.host.HostRunnerView`` — one runner standing under a host."""
 
     runner_id: str
     runner_name: str
 
 
 class HostRecordResponse(BaseModel):
-    """Mirrors ``blizzard.wire.host.HostRecordResponse`` — a host's own record: its id, tenant, held name, and the
+    """Mirrors ``winter_fleet.wire.host.HostRecordResponse`` — a host's own record: its id, tenant, held name, and the
     runners the hub holds under it that are not retired."""
 
     host_id: str
@@ -517,7 +517,7 @@ class HostRecordResponse(BaseModel):
 
 
 class HostAddResponse(BaseModel):
-    """Mirrors ``blizzard.wire.host.HostAddResponse`` — the minted id and its bearer token, returned once."""
+    """Mirrors ``winter_fleet.wire.host.HostAddResponse`` — the minted id and its bearer token, returned once."""
 
     host_id: str
     host_name: str
@@ -526,7 +526,7 @@ class HostAddResponse(BaseModel):
 
 
 class RunnerIdentityView(BaseModel):
-    """Mirrors ``blizzard.wire.runner.RunnerIdentityView`` — whom a bearer token names, and the
+    """Mirrors ``winter_fleet.wire.runner.RunnerIdentityView`` — whom a bearer token names, and the
     tenant it was added in, read as registration reads it, and the hub's ``fleet`` flags."""
 
     runner_id: str
@@ -554,7 +554,7 @@ class RunnerIdentityProblem(RunnerIdentityRefusal):
 
 
 class MeTenantView(BaseModel):
-    """Mirrors ``blizzard.hub.api.me.MeTenant`` — one tenant the caller is a member of, its role there,
+    """Mirrors ``winter_fleet.hub.api.me.MeTenant`` — one tenant the caller is a member of, its role there,
     and the permissions that role grants. The mock models no permission vocabulary, so the list is
     empty."""
 
@@ -565,7 +565,7 @@ class MeTenantView(BaseModel):
 
 
 class MeView(BaseModel):
-    """Mirrors ``blizzard.hub.api.me.MeResponse`` — the caller, every tenant it may enter ordered by
+    """Mirrors ``winter_fleet.hub.api.me.MeResponse`` — the caller, every tenant it may enter ordered by
     id, and the role of the tenant the request resolves (``None`` when it resolves none)."""
 
     user_id: str
@@ -576,6 +576,8 @@ class MeView(BaseModel):
     assignable_roles: list[str] = []
     tenants: list[MeTenantView] = []
     hub_admin: bool = False
+    # The hub's own `public_url` setting, which the mock has none of.
+    public_url: str | None = None
 
 
 class RunnerFactAck(BaseModel):
@@ -589,7 +591,7 @@ class RunnerFactAck(BaseModel):
 
 
 class HostFactAck(BaseModel):
-    """Mirrors ``blizzard.wire.facts.HostFactAck`` — the acknowledgement against the host's own high-water mark."""
+    """Mirrors ``winter_fleet.wire.facts.HostFactAck`` — the acknowledgement against the host's own high-water mark."""
 
     host_id: str
     high_water: int
@@ -599,7 +601,7 @@ class HostFactAck(BaseModel):
 
 
 class TranscriptSegmentAck(BaseModel):
-    """Mirrors ``blizzard.wire.transcript_segment.TranscriptSegmentAck``, distinct from :class:`RunnerFactAck`.
+    """Mirrors ``winter_fleet.wire.transcript_segment.TranscriptSegmentAck``, distinct from :class:`RunnerFactAck`.
     ``capped`` lists records over the per-record or per-chunk cap, acknowledged so the mark advances past
     them; ``refused`` lists records whose epoch another runner owns, never stored, yet passed by the mark."""
 
@@ -612,7 +614,7 @@ class TranscriptSegmentAck(BaseModel):
 
 
 class LeaseTranscriptView(BaseModel):
-    """Mirrors ``blizzard.wire.transcript_segment.LeaseTranscriptView``."""
+    """Mirrors ``winter_fleet.wire.transcript_segment.LeaseTranscriptView``."""
 
     chunk_id: str
     node_id: str
@@ -622,7 +624,7 @@ class LeaseTranscriptView(BaseModel):
 
 
 class WorkItemAuthorView(BaseModel):
-    """Mirrors ``blizzard.wire.work_source.WorkItemAuthorView`` — who filed
+    """Mirrors ``winter_fleet.wire.work_source.WorkItemAuthorView`` — who filed
     a hub-owned work item, legible for display."""
 
     kind: str
@@ -658,20 +660,20 @@ class WorkItemsView(BaseModel):
 
 
 class ArtifactCheckRequest(BaseModel):
-    """Mirrors ``blizzard.wire.attachments.ArtifactCheckRequest`` — content a worker is about to stage."""
+    """Mirrors ``winter_fleet.wire.attachments.ArtifactCheckRequest`` — content a worker is about to stage."""
 
     name: str
     content: str
 
 
 class ArtifactCheckResponse(BaseModel):
-    """Mirrors ``blizzard.wire.attachments.ArtifactCheckResponse`` — the hub's verdict on a staging offer."""
+    """Mirrors ``winter_fleet.wire.attachments.ArtifactCheckResponse`` — the hub's verdict on a staging offer."""
 
     refusal: str | None = None
 
 
 class FindingView(BaseModel):
-    """One garden finding — mirrors ``blizzard.wire.finding.FindingView``."""
+    """One garden finding — mirrors ``winter_fleet.wire.finding.FindingView``."""
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -702,7 +704,7 @@ class FindingView(BaseModel):
 
 class AnalyticsCountView(BaseModel):
     """One grouping key and how many events fell under it — mirrors
-    ``blizzard.wire.analytics.AnalyticsCountView``."""
+    ``winter_fleet.wire.analytics.AnalyticsCountView``."""
 
     key: str
     count: int
@@ -711,14 +713,14 @@ class AnalyticsCountView(BaseModel):
 
 
 class AnalyticsCountsResponse(BaseModel):
-    """Mirrors ``blizzard.wire.analytics.AnalyticsCountsResponse``."""
+    """Mirrors ``winter_fleet.wire.analytics.AnalyticsCountsResponse``."""
 
     counts: list[AnalyticsCountView]
 
 
 class AnalyticsSpendView(BaseModel):
     """One grouping key's usage/cost rollup — mirrors
-    ``blizzard.wire.analytics.AnalyticsSpendView``."""
+    ``winter_fleet.wire.analytics.AnalyticsSpendView``."""
 
     key: str
     input_tokens: int
@@ -732,13 +734,13 @@ class AnalyticsSpendView(BaseModel):
 
 
 class AnalyticsSpendResponse(BaseModel):
-    """Mirrors ``blizzard.wire.analytics.AnalyticsSpendResponse``."""
+    """Mirrors ``winter_fleet.wire.analytics.AnalyticsSpendResponse``."""
 
     spend: list[AnalyticsSpendView]
 
 
 class ScopeView(BaseModel):
-    """A scope in the deployment's vocabulary — mirrors ``blizzard.wire.scope.ScopeView``,
+    """A scope in the deployment's vocabulary — mirrors ``winter_fleet.wire.scope.ScopeView``,
     served worker-facing by ``GET /api/fleet/scopes``."""
 
     slug: str
@@ -750,7 +752,7 @@ class ScopeView(BaseModel):
 
 class GardenProposalClosureView(BaseModel):
     """How a garden proposal closed — mirrors
-    ``blizzard.wire.garden_proposal.GardenProposalClosureView``."""
+    ``winter_fleet.wire.garden_proposal.GardenProposalClosureView``."""
 
     closure: GardenProposalClosureKind
     reason: str | None
@@ -762,7 +764,7 @@ class GardenProposalClosureView(BaseModel):
 
 
 class GardenProposalView(BaseModel):
-    """One garden proposal — mirrors ``blizzard.wire.garden_proposal.GardenProposalView``,
+    """One garden proposal — mirrors ``winter_fleet.wire.garden_proposal.GardenProposalView``,
     its closure carried alongside it once one exists."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -785,7 +787,7 @@ class GardenProposalView(BaseModel):
 
 class GardenProposalsPageView(BaseModel):
     """One keyset page of a routine's garden proposals — mirrors
-    ``blizzard.wire.garden_proposal.GardenProposalsPageView``; ``next_cursor`` is ``None``
+    ``winter_fleet.wire.garden_proposal.GardenProposalsPageView``; ``next_cursor`` is ``None``
     exactly on the last page."""
 
     proposals: list[GardenProposalView] = []

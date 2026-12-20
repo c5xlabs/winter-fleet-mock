@@ -3108,7 +3108,7 @@ def test_transcripts_rejects_a_turn_with_an_unrecognized_shape(client: TestClien
     """``turns`` used to be a freeform ``list[dict]`` here — a real field
     rename on the wire (e.g. a turn's ``text`` renamed) would have shipped green through
     every `service-test` scenario, since nothing driving the mock ever validated turn
-    shape. Now typed field-for-field against ``blizzard.wire.transcript_segment
+    shape. Now typed field-for-field against ``winter_fleet.wire.transcript_segment
     .TurnSegmentView`` (``bzh:wire-change-extends-mock``), an unrecognized required field
     (``input_shape`` missing from a ``tool``) 422s instead of silently passing through."""
     chunk_id = _seed(client)
@@ -5848,6 +5848,7 @@ def test_me_lists_every_tenant_the_implicit_operator_may_enter_ordered_by_id(cli
         "assignable_roles": ["pending", "guest", "contributor", "admin"],
         "tenants": [{"tenant_id": FIRST_TENANT_ID, "name": FIRST_TENANT_NAME, "role": "admin", "permissions": []}],
         "hub_admin": True,
+        "public_url": None,
     }
 
     assert plain.post("/_seed/tenants", json={"name": "globex", "tenant_id": "ten_zzz"}).status_code == 201
