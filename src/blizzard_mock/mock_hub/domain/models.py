@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# --- Enums mirrored from blizzard.foundation (value-identical) ---------------
+# --- Enums mirrored from winter_fleet.foundation (value-identical) ---------------
 
 
 class Executor(StrEnum):
@@ -48,7 +48,7 @@ class ChunkStatus(StrEnum):
 TERMINAL_STATUSES = frozenset({ChunkStatus.STOPPED, ChunkStatus.DONE})
 
 #: The unclaimed statuses deletion and a graph re-pin admit (mirrors
-#: ``blizzard.hub.domain.chunk.model.PRE_CLAIM_STATUSES``).
+#: ``winter_fleet.hub.domain.chunk.model.PRE_CLAIM_STATUSES``).
 PRE_CLAIM_STATUSES = frozenset({ChunkStatus.NOT_READY, ChunkStatus.READY})
 
 
@@ -80,7 +80,7 @@ RESERVED_HUB_SOURCE_NAME = "hub"
 
 
 class FindingExit(StrEnum):
-    """How an exited finding left (mirrors ``blizzard.foundation.findings.FindingExit``)."""
+    """How an exited finding left (mirrors ``winter_fleet.foundation.findings.FindingExit``)."""
 
     OUTFLOW = "outflow"
     WITHDRAWN = "withdrawn"
@@ -113,7 +113,7 @@ class GraphArtifactKind(StrEnum):
 
 
 class ApplyOutcome(StrEnum):
-    """Mirrors ``blizzard.foundation.node_steps.ApplyOutcome`` (value-identical)."""
+    """Mirrors ``winter_fleet.foundation.node_steps.ApplyOutcome`` (value-identical)."""
 
     NEXT = "next"
     HUB_NODE_TAKEN = "hub_node_taken"
@@ -123,7 +123,7 @@ class ApplyOutcome(StrEnum):
 
 
 class GardenProposalClosureKind(StrEnum):
-    """Mirrors ``blizzard.foundation.garden_proposals.GardenProposalClosureKind``
+    """Mirrors ``winter_fleet.foundation.garden_proposals.GardenProposalClosureKind``
     (value-identical)."""
 
     PASSED = "passed"
@@ -131,7 +131,7 @@ class GardenProposalClosureKind(StrEnum):
 
 
 class GardenProposalItemOutcome(StrEnum):
-    """Mirrors ``blizzard.foundation.garden_proposals.GardenProposalItemOutcome``
+    """Mirrors ``winter_fleet.foundation.garden_proposals.GardenProposalItemOutcome``
     (value-identical)."""
 
     MINTED = "minted"
@@ -139,7 +139,7 @@ class GardenProposalItemOutcome(StrEnum):
 
 
 class GardenProposalOrigin(StrEnum):
-    """Mirrors ``blizzard.foundation.garden_proposals.GardenProposalOrigin``
+    """Mirrors ``winter_fleet.foundation.garden_proposals.GardenProposalOrigin``
     (value-identical)."""
 
     ROUTINE_RUN = "routine-run"
@@ -147,7 +147,7 @@ class GardenProposalOrigin(StrEnum):
 
 
 class RoutineProposalState(StrEnum):
-    """Mirrors ``blizzard.hub.domain.garden.proposals.model.RoutineProposalState``
+    """Mirrors ``winter_fleet.hub.domain.garden.proposals.model.RoutineProposalState``
     (value-identical) — the ``?state=`` selector on ``GET
     /chunks/{id}/garden/proposals``."""
 
@@ -217,7 +217,7 @@ class NodeSpec(BaseModel):
 
 
 class EscalationState(BaseModel):
-    """Retries exhausted (``escalation.recorded``) — mirrors ``blizzard.wire.chunk.ChunkEscalationView``."""
+    """Retries exhausted (``escalation.recorded``) — mirrors ``winter_fleet.wire.chunk.ChunkEscalationView``."""
 
     epoch: int
     takeover_command: str = ""
@@ -238,7 +238,7 @@ class ReleaseRecord(BaseModel):
 
 class QuestionState(BaseModel):
     """A pending or answered ask/answer rendezvous question (``question.asked``) —
-    mirrors ``blizzard.wire.question.QuestionView``. Held in ``IHubState``, not on the
+    mirrors ``winter_fleet.wire.question.QuestionView``. Held in ``IHubState``, not on the
     chunk row, since a question is addressed by its own id (``GET /questions/{id}``)."""
 
     question_id: str
@@ -271,7 +271,7 @@ class QuestionState(BaseModel):
 
 class WorkRefSpec(BaseModel):
     """One ``{source, ref}`` work ref (D-105) — mirrors the hub's own pointer wire
-    (``blizzard.wire.chunk.WorkRefModel``)."""
+    (``winter_fleet.wire.chunk.WorkRefModel``)."""
 
     source: str
     ref: str

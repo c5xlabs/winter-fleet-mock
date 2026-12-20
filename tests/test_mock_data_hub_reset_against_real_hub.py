@@ -18,13 +18,12 @@ from sqlalchemy import MetaData, create_engine, select, text
 from blizzard_mock.mock_data.cli import cli
 from blizzard_mock.mock_data.domain.seeding import hub_reset_boundary
 from blizzard_mock.mock_data.internal.reflected_store import ReflectedStore, create_seed_engine, hub_global_tables
+from tests.support.application import CHECKOUT
 
 #: Reads the sibling ``blizzard`` checkout's built hub binary; CI's sibling-less job deselects it.
 pytestmark = pytest.mark.needs_blizzard
 
-#: The same sibling-resolution convention as ``test_wire_parity.py``'s ``_BLIZZARD``.
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
-_HUB_BIN = _BLIZZARD / ".venv" / "bin" / "blizzard-hub"
+_HUB_BIN = CHECKOUT / ".venv" / "bin" / "blizzard-hub"
 
 
 def _real_hub_store(tmp_path: Path) -> str:

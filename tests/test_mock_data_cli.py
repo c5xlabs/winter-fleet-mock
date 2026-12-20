@@ -96,7 +96,7 @@ def _hub_store(tmp_path: Path) -> tuple[str, MetaData, Table, Table]:
 
 def _runner_store(tmp_path: Path) -> tuple[str, MetaData, Table, Table]:
     """A sqlite store mirroring the runner's own ``leases`` + ``lease_context``
-    (``blizzard/src/blizzard/runner/store/schema.py``). Unlike the hub, the runner
+    (``blizzard/src/winter_fleet/runner/store/schema.py``). Unlike the hub, the runner
     schema declares no foreign keys at all — ``leases.chunk_id`` is a plain column —
     so this fixture proves ``reset`` still clears a store shaped that way."""
     url = f"sqlite:///{tmp_path / 'runner.db'}"
@@ -524,7 +524,7 @@ def _insert_tenants(engine: Engine, meta: MetaData, tenant_ids: tuple[str, ...])
 
 def _full_runner_store(tmp_path: Path) -> tuple[str, MetaData]:
     """A sqlite store mirroring the runner's own ``leases``/``lease_context``/
-    ``usage_facts``/``transcript_segments`` (``blizzard/src/blizzard/runner/store/
+    ``usage_facts``/``transcript_segments`` (``blizzard/src/winter_fleet/runner/store/
     schema.py``) — the subset ``create lease``/``create usage``/
     ``create transcript-segment --store runner`` write into. No foreign keys at all,
     unlike the hub: ``leases.chunk_id`` is a plain column."""
@@ -4052,13 +4052,14 @@ def test_reset_hub_keeps_the_tenants_and_leaves_the_store_seedable(tmp_path: Pat
     _create_running_chunk(url)
 
 
+@pytest.mark.parametrize("package", ["winter_fleet", "blizzard"])
 def test_reset_hub_keeps_the_global_tables_the_hub_schema_declares(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, package: str
 ) -> None:
     """Installed alongside, the hub's own schema module names the global tables."""
-    schema = types.ModuleType("blizzard.hub.store.schema")
+    schema = types.ModuleType(f"{package}.hub.store.schema")
     monkeypatch.setattr(schema, "GLOBAL_TABLES", frozenset({"runner_external_usage"}), raising=False)
-    monkeypatch.setitem(sys.modules, "blizzard.hub.store.schema", schema)
+    monkeypatch.setitem(sys.modules, f"{package}.hub.store.schema", schema)
     url, meta, registrations, _pause = _hub_store(tmp_path)
     usage = meta.tables["runner_external_usage"]
     Table("tenants", meta, Column("tenant_id", String, primary_key=True)).create(create_engine(url))
@@ -4081,7 +4082,8 @@ def test_reset_hub_keeps_the_global_tables_the_hub_schema_declares(
 def test_reset_hub_falls_back_to_its_own_global_list_without_the_hub_schema(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(sys.modules, "blizzard.hub.store.schema", None)  # import raises ImportError
+    for package in ("winter_fleet", "blizzard"):
+        monkeypatch.setitem(sys.modules, f"{package}.hub.store.schema", None)  # import raises ImportError
     url, meta, _registrations, _pause = _hub_store(tmp_path)
     users = Table("users", meta, Column("user_id", String, primary_key=True))
     Table("tenants", meta, Column("tenant_id", String, primary_key=True))

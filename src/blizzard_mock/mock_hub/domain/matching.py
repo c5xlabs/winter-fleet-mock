@@ -1,6 +1,6 @@
 """Capability-matched queue selection — the mock's own reimplementation of
-``blizzard.hub.domain.execution.eligibility.EligibilityCheck`` and
-``blizzard.hub.domain.operations.queue.select_matched_entry``, over the
+``winter_fleet.hub.domain.execution.eligibility.EligibilityCheck`` and
+``winter_fleet.hub.domain.operations.queue.select_matched_entry``, over the
 mock's flat ``ChunkState``/``NodeSpec`` graph shape rather than the real hub's ``Graph``/``Node``.
 
 The mock's seed vocabulary already IS a graph: a ``NodeSpec``'s ``choices[].to`` are its
@@ -20,8 +20,8 @@ class QueueMatchPolicy(Enum):
     """The matched fleet peek's hold-or-pass-over policy — applied to the
     capability-eligibility and blocked-dependency dimensions together, never one alone.
     :meth:`of` never raises: an unrecognized wire value reads as :attr:`PASS_OVER`,
-    mirroring ``blizzard.hub.domain.operations.queue.queue_match_policy``, the hub's rule over
-    ``blizzard.foundation.queue_policy.QueueMatchPolicy``."""
+    mirroring ``winter_fleet.hub.domain.operations.queue.queue_match_policy``, the hub's rule over
+    ``winter_fleet.foundation.queue_policy.QueueMatchPolicy``."""
 
     HOLD = "hold"
     PASS_OVER = "pass-over"
@@ -71,7 +71,7 @@ def effective_model(node: NodeSpec, chunk: ChunkState) -> list[str]:
 
 def _supported(entry: str, capability: RunnerCapability) -> bool:
     """Whether the native name ``entry`` matches a pattern the capability reported — an import-free copy of
-    ``blizzard.foundation.model_support.model_supported``: case-sensitive, ``*`` crosses ``/``, and a
+    ``winter_fleet.foundation.model_support.model_supported``: case-sensitive, ``*`` crosses ``/``, and a
     ``blizzard:`` tier never matches."""
     return not entry.startswith("blizzard:") and any(
         fnmatchcase(entry, pattern) for pattern in capability.supported_models
@@ -106,7 +106,7 @@ def capability_ineligible(
     chunk: ChunkState, node_id: str, capabilities: Sequence[RunnerCapability], *, shell_checks: bool = False
 ) -> bool:
     """Whether ``capabilities`` cannot work ``chunk`` from ``node_id`` — the mock's own
-    mirror of ``blizzard.hub.domain.operations.queue._capability_ineligible``. Asserting no
+    mirror of ``winter_fleet.hub.domain.operations.queue._capability_ineligible``. Asserting no
     capabilities is valid only for opted-in shell work without reachable agents."""
     if not shell_checks and chunk.has_shell:
         return True

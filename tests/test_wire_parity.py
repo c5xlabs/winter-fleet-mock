@@ -5,7 +5,7 @@ repo cannot import. Both are compared here against the committed hub OpenAPI and
 committed fact-kind constants, so a real-side wire change that outruns the mirror fails a
 mock-side gate. ``mock-opencode``'s facade wire is checked the same way, but
 against code rather than a schema document: its actual stdout is fed through blizzard's own
-production ``blizzard.runner.harness.opencode.shapes.parse_run_jsonl``, since a facade whose event stream the
+production ``winter_fleet.runner.harness.opencode.shapes.parse_run_jsonl``, since a facade whose event stream the
 real parser rejects is a mock nothing downstream can trust.
 
 The sibling worktree is a hard requirement for every test here that reads it, not a skip: an
@@ -19,7 +19,6 @@ from __future__ import annotations
 import ast
 import inspect
 import json
-import os
 import re
 import subprocess
 import sys
@@ -44,26 +43,26 @@ from blizzard_mock.mock_hub.domain import state as hub_state
 from blizzard_mock.mock_hub.domain.models import ChunkSpec, ChunkState, TransitionRecord
 from blizzard_mock.mock_runner.domain import gateway as runner_gateway
 from blizzard_mock.mock_runner.domain import service as runner_service
+from tests.support.application import CHECKOUT, SOURCE, script
 
 #: Every test but two reads the sibling ``blizzard`` checkout; CI deselects the marker
 #: (`mise run test -- -m "not needs_blizzard"`) since a standalone checkout has no sibling.
 needs_blizzard = pytest.mark.needs_blizzard
 
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
-_HUB_SPEC = _BLIZZARD / "openapi" / "hub.openapi.json"
-_FACT_KINDS_SOURCE = _BLIZZARD / "src" / "blizzard" / "foundation" / "fact_kinds.py"
-_EVENT_LOG_SOURCE = _BLIZZARD / "src" / "blizzard" / "foundation" / "event_log.py"
-_HUB_EVENTS_SOURCE = _BLIZZARD / "src" / "blizzard" / "hub" / "domain" / "observability" / "hub_events.py"
-_HUB_SCHEMA_SOURCE = _BLIZZARD / "src" / "blizzard" / "hub" / "store" / "schema.py"
-_CHUNK_MODEL_SOURCE = _BLIZZARD / "src" / "blizzard" / "hub" / "domain" / "chunk" / "model.py"
-_CLAIM_DENIALS_SOURCE = _BLIZZARD / "src" / "blizzard" / "foundation" / "claim_denials.py"
+_HUB_SPEC = CHECKOUT / "openapi" / "hub.openapi.json"
+_FACT_KINDS_SOURCE = SOURCE / "foundation" / "fact_kinds.py"
+_EVENT_LOG_SOURCE = SOURCE / "foundation" / "event_log.py"
+_HUB_EVENTS_SOURCE = SOURCE / "hub" / "domain" / "observability" / "hub_events.py"
+_HUB_SCHEMA_SOURCE = SOURCE / "hub" / "store" / "schema.py"
+_CHUNK_MODEL_SOURCE = SOURCE / "hub" / "domain" / "chunk" / "model.py"
+_CLAIM_DENIALS_SOURCE = SOURCE / "foundation" / "claim_denials.py"
 
 
 @needs_blizzard
 def test_recovery_rekey_endpoint_matches_real_route_and_query() -> None:
     from blizzard_mock.mock_hub.app import create_app
 
-    module = ast.parse(_sibling(_BLIZZARD / "src/blizzard/hub/api/fleet.py"))
+    module = ast.parse(_sibling(SOURCE / "hub/api/fleet.py"))
     real = next(
         node
         for node in module.body
@@ -86,10 +85,10 @@ def test_recovery_rekey_endpoint_matches_real_route_and_query() -> None:
 @needs_blizzard
 def test_reason_wire_fields_match_real_models() -> None:
     for relative, class_name, model in (
-        ("src/blizzard/wire/completion.py", "CompletionSubmission", deps.CompletionBody),
-        ("src/blizzard/wire/chunk.py", "TransitionView", TransitionRecord),
+        ("wire/completion.py", "CompletionSubmission", deps.CompletionBody),
+        ("wire/chunk.py", "TransitionView", TransitionRecord),
     ):
-        module = ast.parse(_sibling(_BLIZZARD / relative))
+        module = ast.parse(_sibling(SOURCE / relative))
         cls = next(node for node in module.body if isinstance(node, ast.ClassDef) and node.name == class_name)
         names = {
             node.target.id for node in cls.body if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
@@ -105,7 +104,7 @@ def _sibling(path: Path) -> str:
     """Read a file from the sibling ``blizzard`` worktree, or fail naming why — the one
     place either sibling-reading test resolves it, so neither can raise a bare traceback."""
     assert path.is_file(), (
-        f"no sibling blizzard worktree at {_BLIZZARD} (expected {path}) — parity is unverifiable, "
+        f"no sibling blizzard worktree at {CHECKOUT} (expected {path}) — parity is unverifiable, "
         f"not green; set $BLIZZARD_SOURCE if it lives elsewhere"
     )
     return path.read_text()
@@ -116,7 +115,7 @@ def _sibling(path: Path) -> str:
 #: refuses the stream, one object naming the error class and its message.
 _PARSER_DRIVER = """
 import json, sys
-from blizzard.runner.harness.opencode.shapes import OpenCodeShapeError, parse_run_jsonl
+from APPLICATION.runner.harness.opencode.shapes import OpenCodeShapeError, parse_run_jsonl
 
 def part(p):
     if p is None:
@@ -154,12 +153,12 @@ def _parse_through_blizzard(stdout: str) -> list[dict[str, Any]]:
     """Feed ``stdout`` to blizzard's real ``parse_run_jsonl`` in a subprocess of blizzard's own
     virtual environment; return one dict per parsed event, or a single ``{"refused": ...}``
     dict when the parser refuses the stream. Nothing of blizzard's is imported in this process."""
-    python = _BLIZZARD.resolve() / ".venv" / "bin" / "python"
+    python = CHECKOUT.resolve() / ".venv" / "bin" / "python"
     assert python.is_file(), (
         f"no blizzard virtual environment at {python} — parity is unverifiable, not green; "
-        f"run `uv sync` in {_BLIZZARD} or set $BLIZZARD_SOURCE"
+        f"run `uv sync` in {CHECKOUT} or set $BLIZZARD_SOURCE"
     )
-    proc = subprocess.run([str(python), "-c", _PARSER_DRIVER], input=stdout, capture_output=True, text=True)
+    proc = subprocess.run([str(python), "-c", script(_PARSER_DRIVER)], input=stdout, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     return [json.loads(line) for line in proc.stdout.splitlines()]
 

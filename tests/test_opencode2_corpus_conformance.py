@@ -7,7 +7,6 @@ Feeding these shapes through `blizzard`'s production parsers is a separate tier.
 from __future__ import annotations
 
 import json
-import os
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -17,11 +16,11 @@ from typing_extensions import TypeIs
 
 from blizzard_mock.harness.opencode2_engine.domain import failures, fence
 from tests.opencode2_service import Json, Service, Starter, artifact, objects
+from tests.support.application import SOURCE
 
 pytestmark = pytest.mark.needs_blizzard
 
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
-_CORPUS = _BLIZZARD / "src" / "blizzard" / "runner" / "harness" / "contracts" / "opencode" / "2.1.4"
+_CORPUS = SOURCE / "runner" / "harness" / "contracts" / "opencode" / "2.1.4"
 
 #: Keys every corpus sample of a kind carries that the mock does not mint, by kind, each with why.
 _OMITTED: dict[str, dict[str, str]] = {

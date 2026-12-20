@@ -102,7 +102,7 @@ seeded as before.
   graph id.
 - `create chunk --store hub --status <status> [--graph NAME] [--node NAME] [--work-ref SRC#REF]... [--runner-id R] [--epoch N] [--chunk-id ID] [--seed N]`
   — **implemented**, the root verb. Composes and writes the exact fact rows
-  `blizzard.hub.domain.chunk.model.ChunkFacts.status` reads to arrive at one of the nine derived statuses
+  `winter_fleet.hub.domain.chunk.model.ChunkFacts.status` reads to arrive at one of the nine derived statuses
   (`domain/hub/chunk_seed.py`, `bzh:facts-not-status` — never a status column). Auto-mints a graph (`create graph`'s own
   logic) when the store holds none — its `deliver` taking `land` when the schema carries `graph_nodes.action`, and
   routing `landed`, `conflict`, `failure` and `inherited-failure` — or reuses one by `--graph NAME`. `--status done`

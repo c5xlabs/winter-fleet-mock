@@ -15,6 +15,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from itertools import groupby
+from types import ModuleType
 from typing import Any, cast
 
 from sqlalchemy import (
@@ -136,21 +137,27 @@ def create_seed_engine(url: str) -> Engine:
     return engine
 
 
-#: The hub's schema module, read for its declared ``GLOBAL_TABLES`` when installed alongside.
-_HUB_SCHEMA_MODULE = "blizzard.hub.store.schema"
+#: The hub's schema module, read for its declared ``GLOBAL_TABLES`` when installed alongside: under the application's
+#: package, or the one it had before it was renamed.
+_HUB_SCHEMA_MODULES = ("winter_fleet.hub.store.schema", "blizzard.hub.store.schema")
 
 
 def hub_global_tables() -> frozenset[str]:
     """The hub's global tables: its schema module's ``GLOBAL_TABLES`` when that module is
     importable and declares them, else the list this tool keeps in step by hand."""
-    try:
-        schema = importlib.import_module(_HUB_SCHEMA_MODULE)
-    except ImportError:
-        return HUB_GLOBAL_TABLES
-    declared = getattr(schema, "GLOBAL_TABLES", None)
+    declared = getattr(_hub_schema(), "GLOBAL_TABLES", None)
     if not isinstance(declared, (set, frozenset)):
         return HUB_GLOBAL_TABLES
     return frozenset(str(name) for name in cast("frozenset[object]", declared))
+
+
+def _hub_schema() -> ModuleType | None:
+    for name in _HUB_SCHEMA_MODULES:
+        try:
+            return importlib.import_module(name)
+        except ImportError:
+            continue
+    return None
 
 
 def is_runner_registered(engine: Engine, runner_id: str) -> bool:

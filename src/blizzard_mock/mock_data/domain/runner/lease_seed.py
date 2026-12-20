@@ -75,7 +75,7 @@ def compose_lease(
 
 
 #: ``lease_closures.reason`` values the runner store's own schema names
-#: (``blizzard/src/blizzard/runner/store/schema.py``).
+#: (``blizzard/src/winter_fleet/runner/store/schema.py``).
 TRANSITIONED = "transitioned"
 REAPED = "reaped"
 FAILED = "failed"

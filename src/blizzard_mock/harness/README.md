@@ -141,7 +141,7 @@ no-ops for it.
   real Claude Code's naming: the real reader locates a transcript by globbing `<root>/*/<session_id>.jsonl` and only
   falls back to the directory name as a multi-match tie-break, which a UUID4 session id never triggers.
 - `facades/_transcript.transcripts_root` resolves `BZ_TRANSCRIPTS_ROOT` — the same env var the runner reads
-  (`blizzard.runner.config.ENV_TRANSCRIPTS_ROOT`), so writer and reader agree on where files live. **When unset it falls
+  (`winter_fleet.runner.config.ENV_TRANSCRIPTS_ROOT`), so writer and reader agree on where files live. **When unset it falls
   back to a path under the fence** (beside the session-state directory, `engine.fence_base_dir`) — never the runner-side
   default of `~/.claude/projects`, which is the developer's real Claude Code session store.
 - `claude_code.py` only constructs a writer when a session id is already known (`--session-id` on spawn, or `--resume`)
@@ -266,7 +266,7 @@ construct a runner and the engine no-ops for them.
 
 `mock-opencode` carries a second, wholly separate mode alongside `run` above: `emit` writes a standalone, self-contained
 fake OpenCode CLI binary — a **CLI-surface artifact** — that a real diagnostic in `blizzard`
-(`blizzard.runner.harness.internal.opencode_probe` and friends) spawns as a genuine out-of-process subprocess and drives
+(`winter_fleet.runner.harness.internal.opencode_probe` and friends) spawns as a genuine out-of-process subprocess and drives
 through OpenCode's real CLI surface (`--version`, `run`, `export`, `serve`, `attach`, `debug config --pure`) and local
 HTTP control API (session `GET`, `/global/event` SSE, `POST /session`, `POST /summarize`). It shares nothing with the
 exec engine above — no `RunResult`, no `IHarnessWire`, no fence — because it never executes a caller-supplied prompt; it
@@ -307,7 +307,7 @@ answers a fixed CLI shape instead.
 ## OpenCode 2 CLI-surface mode
 
 `mock-opencode-2 emit` writes OpenCode 2's CLI-surface artifact: a standalone, stdlib-only fake that the 2.x
-compatibility diagnostic in `blizzard` (`blizzard.runner.harness.opencode_v2.compatibility`) and its service test run
+compatibility diagnostic in `blizzard` (`winter_fleet.runner.harness.opencode_v2.compatibility`) and its service test run
 against in place of a real OpenCode 2. It shares no code with `opencode_surface/` — the two majors' surfaces have
 nothing in common — and holds to the same rules as that package: stdlib-only, immutable once emitted, never installed,
 never on `PATH`. The artifact is `opencode2_core/` and `opencode2_surface/` zipped side by side; `opencode2_engine/` is

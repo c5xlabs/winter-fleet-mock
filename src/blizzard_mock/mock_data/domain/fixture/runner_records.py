@@ -1,6 +1,6 @@
 """The runners kind's store contribution: hosts and runners as the hub's own paths would leave their rows.
 
-Column encodings follow the hub store adapter under ``blizzard/src/blizzard/hub/store/internal/``
+Column encodings follow the hub store adapter under ``blizzard/src/winter_fleet/hub/store/internal/``
 (``runner_registry_store.py``, ``host_registry_store.py``, and the ``*_external_usage*`` writers).
 """
 

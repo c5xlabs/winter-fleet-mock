@@ -3,7 +3,7 @@
 ## Contract
 
 A standalone, **stateful** HTTP service that stands in for the **subset of the blizzard hub API a runner consumes**
-(`blizzard.runner.loop.hub.IHubClient`), so the **runner** can be built and service-tested against it
+(`winter_fleet.runner.loop.hub.IHubClient`), so the **runner** can be built and service-tested against it
 (`implementation/mocking.md`, "the runner → run it against the mock hub"). It mirrors the real hub OpenAPI subset
 **without importing `blizzard`** — exactly as the mock forge mirrors GitHub REST without importing octokit.
 
@@ -147,7 +147,7 @@ any `repository_targets` is refused with `reason: "targets"` as stale; a claim e
 
 ## Batched fact push (`POST /api/fleet/events`)
 
-The full runner-fact vocabulary (`blizzard.wire.facts`), dispatched by `kind` and partitioned into
+The full runner-fact vocabulary (`winter_fleet.wire.facts`), dispatched by `kind` and partitioned into
 `applied`/`already_applied`/`rejected` against a per-runner high-water mark — a replayed seq is re-acked, not
 re-applied, and an unrecognized `kind` is rejected rather than silently applied:
 
