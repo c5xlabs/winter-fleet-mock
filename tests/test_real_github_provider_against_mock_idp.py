@@ -9,14 +9,12 @@ The conformer runs out of process in the sibling ``blizzard`` worktree's own ven
 from __future__ import annotations
 
 import json
-import os
 import socket
 import subprocess
 import threading
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import httpx2 as httpx
@@ -24,20 +22,19 @@ import pytest
 import uvicorn
 
 from blizzard_mock.idp.app import create_app
+from tests.support.application import CHECKOUT, script
 
 #: Runs the sibling ``blizzard`` checkout's own interpreter; the parity job
 #: supplies the synced checkout while the ordinary test job deselects this marker.
 pytestmark = pytest.mark.needs_blizzard
 
-#: The same sibling-resolution convention as ``test_wire_parity.py``'s ``_BLIZZARD``.
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
-_BLIZZARD_PYTHON = _BLIZZARD / ".venv" / "bin" / "python"
+_BLIZZARD_PYTHON = CHECKOUT / ".venv" / "bin" / "python"
 
 #: Exchanges one code through the real conformer and prints the identity it resolves to.
 _EXCHANGE = """
 import json, sys
 import httpx2 as httpx
-from blizzard.hub.auth.oauth.internal.github_provider import GithubProvider
+from APPLICATION.hub.auth.oauth.internal.github_provider import GithubProvider
 
 base, code = sys.argv[1], sys.argv[2]
 with httpx.Client() as client:
@@ -94,7 +91,7 @@ def _exchange_through_the_real_conformer(base: str, profile: dict[str, object]) 
         )
     code = parse_qs(urlparse(authorize.headers["location"]).query)["code"][0]
     proc = subprocess.run(
-        [str(_BLIZZARD_PYTHON), "-c", _EXCHANGE, base, code], capture_output=True, text=True, timeout=30
+        [str(_BLIZZARD_PYTHON), "-c", script(_EXCHANGE), base, code], capture_output=True, text=True, timeout=30
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])

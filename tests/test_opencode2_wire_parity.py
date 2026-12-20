@@ -8,7 +8,6 @@ code that reads them."""
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import time
 from pathlib import Path
@@ -17,18 +16,18 @@ import pytest
 
 from blizzard_mock.harness.opencode2_engine.domain import fence
 from tests.opencode2_service import Json, Service, Starter, artifact, objects
+from tests.support.application import CHECKOUT, script
 
 pytestmark = pytest.mark.needs_blizzard
 
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
 _FENCE = {fence.FENCE_ENV_VAR: fence.FENCE_ENV_VALUE}
 
 #: Runs under blizzard's interpreter: reads ``{kind: [record, ...]}`` on stdin, parses every record with the reader
 #: for its kind, and prints ``{kind: count}`` — or the first refusal, naming its kind, record, and message.
 _PARSER_DRIVER = """
 import json, sys
-from blizzard.runner.harness.opencode_v2 import client, declaration, shapes
-from blizzard.runner.harness.opencode_v2.transcript import normalizer
+from APPLICATION.runner.harness.opencode_v2 import client, declaration, shapes
+from APPLICATION.runner.harness.opencode_v2.transcript import normalizer
 
 def transcript(record):
     message = shapes.parse_message(record)
@@ -76,13 +75,13 @@ print(json.dumps(counts))
 
 
 def _parse_through_blizzard(records: dict[str, list[Json]]) -> Json:
-    python = _BLIZZARD.resolve() / ".venv" / "bin" / "python"
+    python = CHECKOUT.resolve() / ".venv" / "bin" / "python"
     assert python.is_file(), (
         f"no blizzard virtual environment at {python} — parity is unverifiable, not green; "
-        f"run `uv sync` in {_BLIZZARD} or set $BLIZZARD_SOURCE"
+        f"run `uv sync` in {CHECKOUT} or set $BLIZZARD_SOURCE"
     )
     proc = subprocess.run(
-        [str(python), "-c", _PARSER_DRIVER], input=json.dumps(records), capture_output=True, text=True
+        [str(python), "-c", script(_PARSER_DRIVER)], input=json.dumps(records), capture_output=True, text=True
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)

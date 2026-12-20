@@ -1,6 +1,6 @@
 """Prefixed-ULID minting shared by every mock component.
 
-Id format: `blizzard/src/blizzard/foundation/ids.py` — re-implemented independently,
+Id format: `blizzard/src/winter_fleet/foundation/ids.py` — re-implemented independently,
 no ``blizzard`` import: ``<prefix>_<26 Crockford base32 chars>``. The random tail is drawn
 from the caller's ``random.Random``, so a seeded one reproduces byte-identical ids.
 """

@@ -173,7 +173,7 @@ class MirroredWireBody(BaseModel):
 
 
 class RunnerCapabilityBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerCapability`` field-for-field — the one nested
+    """Mirrors ``winter_fleet.wire.runner.RunnerCapability`` field-for-field — the one nested
     shape inside ``RunnerRegistrationBody`` promoted to a checked mirror, since a silent
     rename there would otherwise round-trip as a dropped field rather than failing the
     tier. ``RunnerRegistrationBody`` itself stays the mock's usual unchecked body."""
@@ -187,7 +187,7 @@ class RunnerCapabilityBody(MirroredWireBody):
 
 
 class RunnerSubscriptionDeclarationBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerSubscriptionDeclaration`` field-for-field —
+    """Mirrors ``winter_fleet.wire.runner.RunnerSubscriptionDeclaration`` field-for-field —
     the roster element inside ``RunnerRegistrationBody``, promoted to a checked mirror
     the same way :class:`RunnerCapabilityBody` is."""
 
@@ -197,7 +197,7 @@ class RunnerSubscriptionDeclarationBody(MirroredWireBody):
 
 
 class QueuePeekBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.queue.QueuePeekRequest`` field-for-field. ``capabilities``
+    """Mirrors ``winter_fleet.wire.queue.QueuePeekRequest`` field-for-field. ``capabilities``
     reuses :class:`RunnerCapabilityBody` for its element shape. Carries no ``runner_id``
     — the verb answers for the bearer token's principal alone."""
 
@@ -212,7 +212,7 @@ class QueuePeekBody(MirroredWireBody):
 
 
 class ClaimedRepositoryTargetBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.route.ClaimedRepositoryTarget`` field-for-field."""
+    """Mirrors ``winter_fleet.wire.route.ClaimedRepositoryTarget`` field-for-field."""
 
     repository_id: str
     base_branch: str
@@ -291,14 +291,14 @@ class DecisionBody(BaseModel):
 
 
 class RunnerBindingBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerBinding`` field-for-field."""
+    """Mirrors ``winter_fleet.wire.runner.RunnerBinding`` field-for-field."""
 
     project: str
     workspace_id: str
 
 
 class RunnerDecliningBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerDeclining`` field-for-field — one throttle saying no."""
+    """Mirrors ``winter_fleet.wire.runner.RunnerDeclining`` field-for-field — one throttle saying no."""
 
     lever: str
     detail: str
@@ -307,7 +307,7 @@ class RunnerDecliningBody(MirroredWireBody):
 
 
 class RunnerRegistrationBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerRegistrationRequest`` field-for-field. It carries
+    """Mirrors ``winter_fleet.wire.runner.RunnerRegistrationRequest`` field-for-field. It carries
     no identity — the bearer token names the runner — only the ``name`` it declares, which a
     blank or absent value leaves as the hub holds it."""
 
@@ -350,8 +350,8 @@ class RunnerFactBatchBody(BaseModel):
 
 
 class HostFactBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.facts.RunnerFact`` field-for-field — one buffered fact on a host's lane, whose item shape
-    is the runner lane's."""
+    """Mirrors ``winter_fleet.wire.facts.RunnerFact`` field-for-field — one buffered fact on a host's lane, whose item
+    shape is the runner lane's."""
 
     seq: int
     kind: str
@@ -359,13 +359,13 @@ class HostFactBody(MirroredWireBody):
 
 
 class HostFactBatchBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.facts.HostFactBatch`` field-for-field — a host's push, ordered by seq."""
+    """Mirrors ``winter_fleet.wire.facts.HostFactBatch`` field-for-field — a host's push, ordered by seq."""
 
     facts: list[HostFactBody]
 
 
 class ToolCallSegmentBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.transcript_segment.ToolCallSegmentView`` field-for-field,
+    """Mirrors ``winter_fleet.wire.transcript_segment.ToolCallSegmentView`` field-for-field,
     required-ness included, so a real field rename fails `service-test` rather than
     shipping green. ``input_truncated`` mirrors the real view's own default instead."""
 
@@ -381,7 +381,7 @@ class ToolCallSegmentBody(MirroredWireBody):
 
 
 class SidechainSegmentBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.transcript_segment.SidechainSegmentView`` field-for-field,
+    """Mirrors ``winter_fleet.wire.transcript_segment.SidechainSegmentView`` field-for-field,
     including required-ness."""
 
     agent_id: str | None
@@ -411,7 +411,7 @@ SidechainSegmentBody.model_rebuild()
 
 
 class TranscriptSegmentRecordBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.transcript_segment.TranscriptSegmentRecord``
+    """Mirrors ``winter_fleet.wire.transcript_segment.TranscriptSegmentRecord``
     field-for-field, including required-ness — as exposed to a silent rename as the turn
     bodies above, bar ``record_truncated``, which the real model defaults too."""
 
@@ -440,7 +440,7 @@ class TranscriptSegmentBatchBody(MirroredWireBody):
 
 
 class RunnerAddBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerAddRequest`` field-for-field — stripped, and a blank
+    """Mirrors ``winter_fleet.wire.runner.RunnerAddRequest`` field-for-field — stripped, and a blank
     name refused ``422``."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -451,7 +451,7 @@ class RunnerAddBody(MirroredWireBody):
 
 
 class HostWorkspaceBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.host.HostWorkspace`` field-for-field — one workspace a host reports."""
+    """Mirrors ``winter_fleet.wire.host.HostWorkspace`` field-for-field — one workspace a host reports."""
 
     workspace_id: str
     env_capacity: int | None = None
@@ -459,8 +459,8 @@ class HostWorkspaceBody(MirroredWireBody):
 
 
 class HostReportBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.host.HostReportRequest`` field-for-field — what the calling host reports about itself.
-    ``workspaces`` and ``subscriptions`` replace what the hub holds, whole."""
+    """Mirrors ``winter_fleet.wire.host.HostReportRequest`` field-for-field — what the calling host reports about
+    itself. ``workspaces`` and ``subscriptions`` replace what the hub holds, whole."""
 
     name: str | None = None
     url: str | None = None
@@ -474,21 +474,23 @@ class HostReportBody(MirroredWireBody):
 
 
 class HostRunnerAddBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.host.HostRunnerAddRequest`` field-for-field — a runner added under the calling host."""
+    """Mirrors ``winter_fleet.wire.host.HostRunnerAddRequest`` field-for-field — a runner added under the calling
+    host."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     projects: list[str] | None = None
 
 
 class HostAddBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.host.HostAddRequest`` field-for-field — stripped, and a blank name refused ``422``."""
+    """Mirrors ``winter_fleet.wire.host.HostAddRequest`` field-for-field — stripped, and a blank name refused
+    ``422``."""
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     adopt: list[str] = Field(default_factory=list[str])
 
 
 class RunnerRetireBody(MirroredWireBody):
-    """Mirrors ``blizzard.wire.runner.RunnerRetireRequest`` field-for-field — whether to ``force``."""
+    """Mirrors ``winter_fleet.wire.runner.RunnerRetireRequest`` field-for-field — whether to ``force``."""
 
     force: bool = False
 

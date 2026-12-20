@@ -315,7 +315,7 @@ _NO_PROJECT: _ProjectFields = {"project_id": None, "project_slug": None, "projec
 class _ExternalSubscriptionUsageWindowFact(BaseModel):
     """One complete subscription-usage window accepted from a runner fact.
 
-    Mirrors `blizzard.wire.facts.ExternalSubscriptionUsageWindowFact` — restated, not
+    Mirrors `winter_fleet.wire.facts.ExternalSubscriptionUsageWindowFact` — restated, not
     imported (no ``blizzard`` dep) — including its per-field strictness, so the mock
     drops exactly the entries the real hub's intake drops. ``resets_at`` stays lax on
     both sides: it arrives as an ISO-8601 string."""
@@ -828,7 +828,7 @@ class MockHubService:
         shell_only: bool = False,
         projects: Sequence[str] | None = None,
     ) -> QueuePeekResponse:
-        """The mock's own mirror of ``blizzard.hub.domain.operations.queue.select_matched_entry``, over its
+        """The mock's own mirror of ``winter_fleet.hub.domain.operations.queue.select_matched_entry``, over its
         flat ``ChunkState`` graph (``mock_hub.domain.matching``): at most one entry, never
         blocked, policy applied to both the capability and blocked-dependency dimensions before
         selection. The ready order is first narrowed to the projects ``runner_id`` serves, read
@@ -981,7 +981,7 @@ class MockHubService:
     ) -> RouteTokenRekeyResponse:
         """Rotate the chunk's live route capability token —
         mirrors the real hub's ``POST /api/fleet/chunks/{id}/route-token``. Why it exists:
-        `blizzard/src/blizzard/hub/domain/execution/claim.py`'s ``ClaimService.rekey``. Deterministic,
+        `blizzard/src/winter_fleet/hub/domain/execution/claim.py`'s ``ClaimService.rekey``. Deterministic,
         like the claim's own token, but a counter folded in so a re-key never echoes it back."""
         chunk = self._state.get_chunk(chunk_id)
         if chunk is None or not chunk.claimed:

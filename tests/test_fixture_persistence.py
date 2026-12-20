@@ -1,4 +1,3 @@
-import os
 import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +22,7 @@ from blizzard_mock.mock_data.internal.fixture_loader import parse_fixture
 from blizzard_mock.mock_data.internal.fixture_persistence import write_fixture_batch
 from blizzard_mock.mock_data.internal.fixture_runners import StoreRunnersReader
 from blizzard_mock.mock_data.internal.reflected_store import ReflectedStore, create_seed_engine
+from tests.support.application import CHECKOUT, script
 from tests.support.round_trips import HTTPObserver, SQLObserver
 
 
@@ -320,7 +320,6 @@ def test_recovered_entries_are_acknowledged_without_store_access(tmp_path: Path)
     engine.dispose()
 
 
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
 _RUNNERS_NOW = datetime(2026, 6, 1, 12, tzinfo=UTC)
 _RUNNERS = """\
 fixture: 1
@@ -356,15 +355,15 @@ _RUNNER = """\
 
 def _hub_store(path: Path) -> Engine:
     """A store with the real hub schema, built from the sibling's own ``metadata``, holding one tenant."""
-    python = _BLIZZARD / ".venv" / "bin" / "python"
+    python = CHECKOUT / ".venv" / "bin" / "python"
     assert python.exists(), f"no sibling blizzard interpreter at {python}; `uv sync` it or set $BLIZZARD_SOURCE"
     url = f"sqlite:///{path}"
     build = (
         "import sys; from sqlalchemy import create_engine\n"
-        "from blizzard.hub.store.schema import metadata\n"
+        "from APPLICATION.hub.store.schema import metadata\n"
         "metadata.create_all(create_engine(sys.argv[1]))\n"
     )
-    subprocess.run([str(python), "-c", build, url], check=True, capture_output=True, timeout=120)
+    subprocess.run([str(python), "-c", script(build), url], check=True, capture_output=True, timeout=120)
     engine = create_seed_engine(url)
     with engine.begin() as conn:
         conn.execute(

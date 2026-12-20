@@ -8,7 +8,6 @@ import ast
 import base64
 import importlib.util
 import json
-import os
 import stat
 import subprocess
 import sys
@@ -38,11 +37,11 @@ from tests.opencode2_service import (
     output,
     tool_parts,
 )
+from tests.support.application import CHECKOUT, SOURCE
 
 _PACKAGE = Path(surface_emit.__file__).resolve().parent
 _CORE = Path(core_emit.__file__).resolve().parent
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
-_PROOF_SCRIPT = _BLIZZARD / "src" / "blizzard" / "runner" / "harness" / "opencode_v2" / "compatibility" / "script.py"
+_PROOF_SCRIPT = SOURCE / "runner" / "harness" / "opencode_v2" / "compatibility" / "script.py"
 
 # --------------------------------------------------------------------------- #
 # `mock-opencode-2 emit`'s contract
@@ -383,7 +382,7 @@ def test_the_fake_shell_expands_from_the_session_environment_and_refuses_anythin
 @pytest.mark.needs_blizzard
 def test_every_proof_prompt_plans_to_the_tool_calls_it_names() -> None:
     """The proof's prompts live in `blizzard`; each must plan here to the calls and reply it asks for."""
-    assert _PROOF_SCRIPT.is_file(), f"no sibling blizzard at {_BLIZZARD}; set $BLIZZARD_SOURCE"
+    assert _PROOF_SCRIPT.is_file(), f"no sibling blizzard at {CHECKOUT}; set $BLIZZARD_SOURCE"
     spec = importlib.util.spec_from_file_location("_proof_script", _PROOF_SCRIPT)
     assert spec is not None and spec.loader is not None
     proof = importlib.util.module_from_spec(spec)

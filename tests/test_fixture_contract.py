@@ -1,9 +1,7 @@
 """Fixture vocabularies must track the sibling's authoritative contracts."""
 
 import json
-import os
 import subprocess
-from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -13,28 +11,28 @@ from blizzard_mock.mock_data.domain.fixture.garden_history import FINDING_TRANSI
 from blizzard_mock.mock_data.domain.hub.chunk_seed import ESCALATION_CAUSES, STATUSES
 from blizzard_mock.mock_data.domain.runner.lease_seed import PUBLISHED_REASONS
 from blizzard_mock.mock_data.domain.runner.outbound_fact_seed import RUNNER_LOCALLY_PAUSED
+from tests.support.application import CHECKOUT, script
 
 pytestmark = pytest.mark.needs_blizzard
 
-_BLIZZARD = Path(os.environ.get("BLIZZARD_SOURCE") or Path(__file__).resolve().parents[2] / "blizzard")
 _DRIVER = """
 import enum, importlib, json, typing
 symbols = {
-    "Status": "blizzard.foundation.chunk_status:ChunkStatus",
-    "EscalationCause": "blizzard.foundation.escalation_causes:EscalationCause",
-    "Lever": "blizzard.foundation.declared_lever:DeclaredLever",
-    "ClosureKind": "blizzard.foundation.garden_proposals:GardenProposalClosureKind",
-    "ItemOutcome": "blizzard.foundation.garden_proposals:GardenProposalItemOutcome",
-    "FindingFactKind": "blizzard.foundation.findings:FindingFactKind",
-    "Role": "blizzard.auth_core:Role",
-    "MissReason": "blizzard.foundation.subscription_miss:SampleMissReason",
-    "Priority": "blizzard.foundation.work_items:WorkItemPriority",
-    "LandingPolicy": "blizzard.foundation.landing_policy:LandingPolicy",
-    "UsageKind": "blizzard.foundation.usage_kind:UsageKind",
-    "VersionRefusal": "blizzard.foundation.runner_version:VersionRefusalReason",
-    "EventKind": "blizzard.foundation.event_log:EventLogKind",
-    "EventSeverity": "blizzard.foundation.event_log:EventLogSeverity",
-    "LeaseClosureReason": "blizzard.foundation.leases:LeaseClosureReason",
+    "Status": "APPLICATION.foundation.chunk_status:ChunkStatus",
+    "EscalationCause": "APPLICATION.foundation.escalation_causes:EscalationCause",
+    "Lever": "APPLICATION.foundation.declared_lever:DeclaredLever",
+    "ClosureKind": "APPLICATION.foundation.garden_proposals:GardenProposalClosureKind",
+    "ItemOutcome": "APPLICATION.foundation.garden_proposals:GardenProposalItemOutcome",
+    "FindingFactKind": "APPLICATION.foundation.findings:FindingFactKind",
+    "Role": "APPLICATION.auth_core:Role",
+    "MissReason": "APPLICATION.foundation.subscription_miss:SampleMissReason",
+    "Priority": "APPLICATION.foundation.work_items:WorkItemPriority",
+    "LandingPolicy": "APPLICATION.foundation.landing_policy:LandingPolicy",
+    "UsageKind": "APPLICATION.foundation.usage_kind:UsageKind",
+    "VersionRefusal": "APPLICATION.foundation.runner_version:VersionRefusalReason",
+    "EventKind": "APPLICATION.foundation.event_log:EventLogKind",
+    "EventSeverity": "APPLICATION.foundation.event_log:EventLogSeverity",
+    "LeaseClosureReason": "APPLICATION.foundation.leases:LeaseClosureReason",
 }
 result = {}
 for name, path in symbols.items():
@@ -44,20 +42,20 @@ for name, path in symbols.items():
         result[name] = [member.value for member in value]
     else:
         result[name] = list(typing.get_args(getattr(value, "__value__", value)))
-from blizzard.foundation.event_log import EVENT_LOG_SEVERITY
+from APPLICATION.foundation.event_log import EVENT_LOG_SEVERITY
 result["severity_map"] = {key: value.value for key, value in EVENT_LOG_SEVERITY.items()}
-from blizzard.foundation.fact_kinds import RUNNER_LOCALLY_PAUSED
+from APPLICATION.foundation.fact_kinds import RUNNER_LOCALLY_PAUSED
 result["paused_report"] = RUNNER_LOCALLY_PAUSED
-from blizzard.hub.domain.garden.findings.model import FINDING_TRANSITIONS
+from APPLICATION.hub.domain.garden.findings.model import FINDING_TRANSITIONS
 result["finding_transitions"] = {kind: sorted(states) for kind, states in FINDING_TRANSITIONS.items()}
 print(json.dumps(result))
 """
 
 
 def _authoritative() -> dict[str, Any]:
-    python = _BLIZZARD.resolve() / ".venv" / "bin" / "python"
+    python = CHECKOUT.resolve() / ".venv" / "bin" / "python"
     assert python.is_file(), f"no sibling blizzard interpreter at {python}; parity is unverifiable"
-    result = subprocess.run([str(python), "-c", _DRIVER], capture_output=True, text=True, check=False)
+    result = subprocess.run([str(python), "-c", script(_DRIVER)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
 
