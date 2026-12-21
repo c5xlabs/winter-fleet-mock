@@ -96,3 +96,76 @@ def test_runner_url_is_refused_without_a_runner_port(tmp_path: Path, values: dic
     target = environment_from_values("feature", tmp_path, values)
     with pytest.raises(EnvironmentRefusal, match="runner port"):
         target.validate_runner_url("http://127.0.0.1:12347")
+
+
+@pytest.mark.parametrize("name", ["winter-hub.toml", "blizzard-hub.toml"])
+def test_a_hub_store_outside_the_root_is_refused_under_either_filename(
+    tmp_path: Path, values: dict[str, str], name: str
+) -> None:
+    runtime = Path(values["BZ_HUB_RUNTIME"])
+    runtime.mkdir(parents=True)
+    (runtime / name).write_text('db_url = "sqlite:////etc/other.db"\n')
+    with pytest.raises(EnvironmentRefusal, match="store"):
+        environment_from_values("feature", tmp_path, values)
+
+
+@pytest.mark.parametrize("name", ["winter-host.toml", "blizzard-host.toml"])
+def test_a_host_store_outside_the_root_is_refused_under_either_filename(
+    tmp_path: Path, values: dict[str, str], name: str
+) -> None:
+    runtime = Path(values["BZ_RUNNER_RUNTIME"])
+    runtime.mkdir(parents=True)
+    (runtime / name).write_text('db_url = "sqlite:////etc/other.db"\n')
+    with pytest.raises(EnvironmentRefusal, match="store"):
+        environment_from_values("feature", tmp_path, values)
+
+
+@pytest.mark.parametrize("variable", ["WH_DB_URL", "BZ_HUB_DB_URL"])
+def test_a_hub_store_outside_the_root_is_refused_under_either_variable(
+    tmp_path: Path, values: dict[str, str], variable: str
+) -> None:
+    values[variable] = "sqlite:////etc/other.db"
+    with pytest.raises(EnvironmentRefusal, match="store"):
+        environment_from_values("feature", tmp_path, values)
+
+
+def test_a_store_inside_the_root_is_accepted_from_the_winter_file(tmp_path: Path, values: dict[str, str]) -> None:
+    runtime = Path(values["BZ_HUB_RUNTIME"])
+    (runtime / "data").mkdir(parents=True)
+    (runtime / "winter-hub.toml").write_text(f'db_url = "sqlite:///{runtime}/data/hub.db"\n')
+    environment_from_values("feature", tmp_path, values)
+
+
+def test_differing_config_files_are_refused_naming_both(tmp_path: Path, values: dict[str, str]) -> None:
+    runtime = Path(values["BZ_HUB_RUNTIME"])
+    runtime.mkdir(parents=True)
+    (runtime / "winter-hub.toml").write_text('db_url = "sqlite:///a.db"\n')
+    (runtime / "blizzard-hub.toml").write_text('db_url = "sqlite:///b.db"\n')
+    with pytest.raises(EnvironmentRefusal) as excinfo:
+        environment_from_values("feature", tmp_path, values)
+    assert "winter-hub.toml" in str(excinfo.value)
+    assert "blizzard-hub.toml" in str(excinfo.value)
+
+
+def test_the_winter_names_supply_the_hub_coordinates(tmp_path: Path, values: dict[str, str]) -> None:
+    values["WH_PORT"] = values.pop("BZ_HUB_PORT")
+    values["WH_URL"] = values.pop("BZ_HUB_URL")
+    assert environment_from_values("feature", tmp_path, values).hub_url == "http://127.0.0.1:12345"
+
+
+@pytest.mark.parametrize(("variable", "legacy"), [("WH_URL", "BZ_HUB_URL"), ("WH_DB_URL", "BZ_HUB_DB_URL")])
+def test_disagreeing_names_are_refused_naming_both_and_no_value(
+    tmp_path: Path, values: dict[str, str], variable: str, legacy: str
+) -> None:
+    values[legacy] = values.get(legacy, "sqlite:///secret-old.db")
+    values[variable] = "http://127.0.0.1:12345/secret-new"
+    with pytest.raises(EnvironmentRefusal) as excinfo:
+        environment_from_values("feature", tmp_path, values)
+    assert variable in str(excinfo.value)
+    assert legacy in str(excinfo.value)
+    assert "secret" not in str(excinfo.value)
+
+
+def test_the_winter_runner_port_fences_the_runner_url(tmp_path: Path, values: dict[str, str]) -> None:
+    values["WR_PORT"] = "12347"
+    environment_from_values("feature", tmp_path, values).validate_runner_url("http://127.0.0.1:12347")

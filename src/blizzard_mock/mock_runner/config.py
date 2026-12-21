@@ -10,20 +10,22 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from blizzard_mock.setting_names import HUB_URL
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8431  # the real runner's band (+3); a test usually injects a free port
 DEFAULT_HUB_URL = "http://127.0.0.1:8421"
 DEFAULT_NAME = "runner-mock"
 DEFAULT_WORKSPACE_ID = "workspace-mock"
 
-ENV_HOST = "BZ_MOCK_RUNNER_HOST"
-ENV_PORT = "BZ_MOCK_RUNNER_PORT"
-ENV_HUB_URL = "BZ_HUB_URL"
+ENV_HOST = "WR_MOCK_RUNNER_HOST"
+ENV_PORT = "WR_MOCK_RUNNER_PORT"
+ENV_HUB_URL = HUB_URL.name
 #: The real runner's own token variable — a mock runner spawned beside a real one reads the same.
 ENV_TOKEN = "BZ_HUB_TOKEN"
-ENV_NAME = "BZ_MOCK_RUNNER_NAME"
-ENV_WORKSPACE_ID = "BZ_MOCK_WORKSPACE_ID"
-ENV_RUNNER_VERSION = "BZ_MOCK_RUNNER_VERSION"
+ENV_NAME = "WR_MOCK_RUNNER_NAME"
+ENV_WORKSPACE_ID = "WR_MOCK_WORKSPACE_ID"
+ENV_RUNNER_VERSION = "WR_MOCK_RUNNER_VERSION"
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,7 @@ class MockRunnerConfig:
         return cls(
             host=host or os.environ.get(ENV_HOST, DEFAULT_HOST),
             port=port if port is not None else int(os.environ.get(ENV_PORT, DEFAULT_PORT)),
-            hub_url=hub_url or os.environ.get(ENV_HUB_URL, DEFAULT_HUB_URL),
+            hub_url=hub_url or HUB_URL.read() or DEFAULT_HUB_URL,
             token=token or os.environ.get(ENV_TOKEN) or None,
             name=name or os.environ.get(ENV_NAME, DEFAULT_NAME),
             workspace_id=workspace_id or os.environ.get(ENV_WORKSPACE_ID, DEFAULT_WORKSPACE_ID),

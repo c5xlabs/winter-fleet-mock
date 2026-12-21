@@ -32,7 +32,7 @@ gives). `usage` and `lease` are the two concepts both stores carry today — `--
 composer, whose flags differ where the runner schema differs; a flag the selected store has no column for is refused,
 naming it. `transcript-segment` has no hub counterpart at all. Each store-targeting create or reset verb resolves its
 target store as `--url <sqlite path|postgres dsn>` (or `$DATABASE_URL`), or as `--dir <runtime dir>` — sugar that reads
-a hub or host runtime's `blizzard-hub.toml`/`blizzard-host.toml` `db_url`, defaulting to its
+a hub or host runtime's `winter-hub.toml`/`winter-host.toml` (or legacy `blizzard-*.toml`) `db_url`, defaulting to its
 `data/hub.db`/`data/host.db` (`internal/runtime_config.py`; a host whose `data/host.db` does not exist is refused,
 naming `blizzard runner migrate`, never created), and resolves to the same `--url` before the same code path runs; only
 `--url` is spelled out per verb below. A runner store named by `--dir` also pins the rows it writes to the host file's

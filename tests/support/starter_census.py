@@ -13,6 +13,8 @@ from typing import Any
 
 import httpx2 as httpx
 
+from blizzard_mock.setting_names import HOST_CONFIG_FILE
+
 STATUSES = (
     "not_ready",
     "ready",
@@ -37,7 +39,7 @@ class World:
 
     def __init__(self, env: dict[str, str], runner_url: str) -> None:
         self.env = env
-        host_file = Path(env["BZ_RUNNER_RUNTIME"]) / "blizzard-host.toml"
+        host_file = HOST_CONFIG_FILE.resolve(Path(env["BZ_RUNNER_RUNTIME"]))
         self.runner_id: str = tomllib.loads(host_file.read_text())["runner"][0]["id"]
         self.runner_url = f"{runner_url}/runners/{self.runner_id}"
 

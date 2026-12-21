@@ -12,6 +12,7 @@ from typing import Any
 import httpx2 as httpx
 import pytest
 
+from blizzard_mock.setting_names import HOST_CONFIG_FILE
 from tests.support.fixture_apply_environment import (
     FixtureApplyEnvironment,
     persistence_failure_driver,
@@ -130,7 +131,7 @@ def runner_read(url: str, path: str) -> Any:
 
 def runner_store(target: FixtureApplyEnvironment, sql: str) -> list[tuple[Any, ...]]:
     database = Path(target.env["BZ_RUNNER_RUNTIME"]) / "data" / "host.db"
-    host = tomllib.loads((database.parent.parent / "blizzard-host.toml").read_text())
+    host = tomllib.loads(HOST_CONFIG_FILE.resolve(database.parent.parent).read_text())
     assert "db_url" not in host
     connection = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
     try:

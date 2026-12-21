@@ -30,6 +30,7 @@ from blizzard_mock.clock import FixedClock
 from blizzard_mock.harness_identity import CLAUDE_CODE_HARNESS_ID
 from blizzard_mock.mock_hub.app import create_app
 from blizzard_mock.mock_hub.domain.service import MockHubService
+from blizzard_mock.setting_names import HOST_CONFIG_FILE
 from tests.support.application import CHECKOUT
 
 #: Reads the sibling ``blizzard`` checkout's built runner binary; CI deselects the marker
@@ -81,7 +82,7 @@ def _disable_external_usage_network_call(runner_dir: Path) -> None:
     exists trips the sampler's missing-credentials soft failure before any request is
     built, so this tick depends on no ambient ``~/.claude/.credentials.json`` a dev
     machine happens to carry."""
-    config_path = runner_dir / "blizzard-host.toml"
+    config_path = HOST_CONFIG_FILE.resolve(runner_dir)
     text = config_path.read_text()
     patched = text.replace(
         _SCAFFOLD_SUBSCRIPTION,
@@ -94,7 +95,7 @@ def _disable_external_usage_network_call(runner_dir: Path) -> None:
 
 def _host_runner_id(runner_dir: Path) -> str | None:
     """The ``[[runner]] id`` ``runner init`` wrote into the host file once the runner joined."""
-    raw = tomllib.loads((runner_dir / "blizzard-host.toml").read_text())
+    raw = tomllib.loads((HOST_CONFIG_FILE.resolve(runner_dir)).read_text())
     [runner] = raw["runner"]
     return runner.get("id")
 

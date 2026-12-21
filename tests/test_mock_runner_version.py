@@ -26,7 +26,7 @@ def test_registration_reports_the_configured_version_over_the_default(version: s
 
 
 def test_reported_version_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("BZ_MOCK_RUNNER_VERSION", "0.5.0")
+    monkeypatch.setenv("WR_MOCK_RUNNER_VERSION", "0.5.0")
     assert MockRunnerConfig.from_env().runner_version == "0.5.0"
 
 
@@ -35,9 +35,9 @@ def test_drive_registration_uses_environment_version(
     monkeypatch: pytest.MonkeyPatch, configured: str | None, expected: str
 ) -> None:
     if configured is None:
-        monkeypatch.delenv("BZ_MOCK_RUNNER_VERSION", raising=False)
+        monkeypatch.delenv("WR_MOCK_RUNNER_VERSION", raising=False)
     else:
-        monkeypatch.setenv("BZ_MOCK_RUNNER_VERSION", configured)
+        monkeypatch.setenv("WR_MOCK_RUNNER_VERSION", configured)
     config = MockRunnerConfig.from_env()
     bodies: list[dict[str, object]] = []
 

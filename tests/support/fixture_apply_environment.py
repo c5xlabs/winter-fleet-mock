@@ -22,6 +22,7 @@ from blizzard_mock.fixture_workspace.internal.subprocess_git import SubprocessGi
 from blizzard_mock.fixture_workspace.internal.subprocess_winter import SubprocessWinterCli
 from blizzard_mock.fixture_workspace.scratch import FixtureLayout
 from blizzard_mock.fixture_workspace.service import FixtureWorkspaceService
+from blizzard_mock.setting_names import HOST_CONFIG_FILE
 
 
 def persistence_failure_driver(boundary: str, store: str | None = None) -> str:
@@ -315,7 +316,7 @@ class FixtureApplyEnvironment:
             check=True,
             timeout=60,
         )
-        host_file = runner_dir / "blizzard-host.toml"
+        host_file = HOST_CONFIG_FILE.resolve(runner_dir)
         host_file.write_text(host_file.read_text().replace('provider = "anthropic"', 'provider = "none"'))
         daemon = Daemon(
             [str(runner), "host", "--dir", str(runner_dir), "--loop", "stepped"],
@@ -472,7 +473,7 @@ class FixtureApplyEnvironment:
         """The workspace's ``runner-host.sh`` for this env: join (again) over the env's fixture workspace, then host."""
         runner = str(self.hub_binary.with_name("blizzard-runner"))
         runtime = self.layout.workspace / "work" / ".winter" / "state" / "runner"
-        host_file = shlex.quote(str(runtime / "blizzard-host.toml"))
+        host_file = shlex.quote(str(HOST_CONFIG_FILE.resolve(runtime)))
         exports = {
             "HOME": self.scratch,
             "XDG_CONFIG_HOME": self.scratch / "config",

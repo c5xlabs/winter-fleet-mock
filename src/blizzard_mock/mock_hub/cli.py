@@ -1,9 +1,9 @@
 """Entrypoint for the mock hub service (``blizzard-mock-hub``).
 
-Resolves the bind address (``--host`` / ``BZ_MOCK_HUB_HOST``, ``--port`` /
-``BZ_MOCK_HUB_PORT``) and the host-plane-absent switch (``--no-host-plane`` /
-``BZ_MOCK_HUB_NO_HOST_PLANE``) and IdP-offered (``--offer-idp``) switches, and serves the mock-hub FastAPI app
-with uvicorn. A service-tier test that runs the real runner out of process points ``BZ_HUB_URL`` here.
+Resolves the bind address (``--host`` / ``WH_MOCK_HUB_HOST``, ``--port`` /
+``WH_MOCK_HUB_PORT``) and the host-plane-absent switch (``--no-host-plane`` /
+``WH_MOCK_HUB_NO_HOST_PLANE``) and IdP-offered (``--offer-idp``) switches, and serves the mock-hub FastAPI app
+with uvicorn. A service-tier test that runs the real runner out of process points ``WH_URL`` here.
 """
 
 from __future__ import annotations
@@ -19,19 +19,19 @@ from blizzard_mock.serve import listening_file_option, serve
 
 
 @click.command()
-@click.option("--host", envvar="BZ_MOCK_HUB_HOST", default=None, help="Bind host.")
-@click.option("--port", envvar="BZ_MOCK_HUB_PORT", type=int, default=None, help="Bind port.")
+@click.option("--host", envvar="WH_MOCK_HUB_HOST", default=None, help="Bind host.")
+@click.option("--port", envvar="WH_MOCK_HUB_PORT", type=int, default=None, help="Bind port.")
 @click.option(
     "--no-host-plane",
     is_flag=True,
     default=None,
-    help="Answer every /api/fleet/host route 404 — a hub from before hosts (env BZ_MOCK_HUB_NO_HOST_PLANE=1).",
+    help="Answer every /api/fleet/host route 404 — a hub from before hosts (env WH_MOCK_HUB_NO_HOST_PLANE=1).",
 )
 @click.option(
     "--offer-idp",
     is_flag=True,
     default=None,
-    help='Serve GET /api/auth/jwks.json as 200 {"keys": []} — a hub offering an IdP (env BZ_MOCK_HUB_OFFER_IDP=1).',
+    help='Serve GET /api/auth/jwks.json as 200 {"keys": []} — a hub offering an IdP (env WH_MOCK_HUB_OFFER_IDP=1).',
 )
 @listening_file_option
 def main(

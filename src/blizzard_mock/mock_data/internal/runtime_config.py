@@ -15,10 +15,12 @@ from typing import cast
 
 from sqlalchemy import Engine, MetaData, Table, select
 
+from blizzard_mock.setting_names import HOST_CONFIG_FILE, HUB_CONFIG_FILE, ConfigFileName, SettingConflict
+
 #: The runner store's identity table — the id and name of its latest registration.
 _IDENTITY_TABLE = "runner_identity"
 
-_CONFIG_FILENAMES = {"hub": "blizzard-hub.toml", "runner": "blizzard-host.toml"}
+_CONFIG_FILES: dict[str, ConfigFileName] = {"hub": HUB_CONFIG_FILE, "runner": HOST_CONFIG_FILE}
 _STORE_DB_FILENAMES = {"hub": "hub.db", "runner": "host.db"}
 _INIT_VERBS = {"hub": "blizzard hub init", "runner": "blizzard runner init"}
 _URL_ADVICE = "--url/$DATABASE_URL"
@@ -28,8 +30,15 @@ class RuntimeConfigError(Exception):
     """The runtime directory named by ``--dir`` could not be resolved to a ``db_url`` or runner id."""
 
 
+def _config_path(runtime_dir: Path, store: str) -> Path:
+    try:
+        return _CONFIG_FILES[store].resolve(runtime_dir)
+    except SettingConflict as exc:
+        raise RuntimeConfigError(str(exc)) from None
+
+
 def _read_config(runtime_dir: Path, store: str) -> dict[str, object]:
-    path = runtime_dir / _CONFIG_FILENAMES[store]
+    path = _config_path(runtime_dir, store)
     if not path.is_file():
         raise RuntimeConfigError(
             f"{path} does not exist — {runtime_dir} is not an initialized {store} runtime "
@@ -42,8 +51,8 @@ def _read_config(runtime_dir: Path, store: str) -> dict[str, object]:
 
 
 def resolve_db_url(runtime_dir: Path, *, store: str) -> str:
-    """Read ``<runtime_dir>``'s config file — ``blizzard-hub.toml`` for the hub store,
-    ``blizzard-host.toml`` for the runner store — and return its ``db_url``.
+    """Read ``<runtime_dir>``'s config file — ``winter-hub.toml`` for the hub store,
+    ``winter-host.toml`` for the runner store, or each one's legacy ``blizzard-*.toml`` — and return its ``db_url``.
 
     A config with no ``db_url`` key resolves to ``sqlite:///<dir>/data/<store>.db`` —
     the daemons' own default, which their config writers omit when it matches, so this
@@ -97,9 +106,9 @@ def parse_transcripts_root(value: object, source: str) -> str:
 
 
 def read_host_runner(runtime_dir: Path) -> HostRunner:
-    """The one runner of ``<runtime_dir>``'s ``blizzard-host.toml``; refused as :func:`resolve_runner_id` refuses."""
+    """The one runner of ``<runtime_dir>``'s host file; refused as :func:`resolve_runner_id` refuses."""
     runner_id, entry = _runner_entry(runtime_dir)
-    source = str(runtime_dir / _CONFIG_FILENAMES["runner"])
+    source = str(_config_path(runtime_dir, "runner"))
     return HostRunner(
         runner_id,
         parse_bindings(entry.get("projects"), source),
@@ -108,7 +117,7 @@ def read_host_runner(runtime_dir: Path) -> HostRunner:
 
 
 def resolve_runner_id(runtime_dir: Path) -> str:
-    """The hub-minted id of ``<runtime_dir>``'s one runner — its ``blizzard-host.toml``
+    """The hub-minted id of ``<runtime_dir>``'s one runner — its host file's
     ``[[runner]] id``, which ``init`` writes once the runner joins its hub. The id a
     ``--dir`` runner store's rows are stamped with; a host of several runners names none."""
     return _runner_entry(runtime_dir)[0]
@@ -116,7 +125,7 @@ def resolve_runner_id(runtime_dir: Path) -> str:
 
 def _runner_entry(runtime_dir: Path) -> tuple[str, dict[str, object]]:
     raw = _read_config(runtime_dir, "runner")
-    path = runtime_dir / _CONFIG_FILENAMES["runner"]
+    path = _config_path(runtime_dir, "runner")
     declared: object = raw.get("runner")
     if not isinstance(declared, list) or not declared:
         raise RuntimeConfigError(f"{path} declares no [[runner]]")
