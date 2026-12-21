@@ -140,7 +140,7 @@ no-ops for it.
   `<root>/mock-claude-code/<session_id>.jsonl`. The directory name is a fixed constant, not a mangled-cwd replica of
   real Claude Code's naming: the real reader locates a transcript by globbing `<root>/*/<session_id>.jsonl` and only
   falls back to the directory name as a multi-match tie-break, which a UUID4 session id never triggers.
-- `facades/_transcript.transcripts_root` resolves `BZ_TRANSCRIPTS_ROOT` — the same env var the runner reads
+- `facades/_transcript.transcripts_root` resolves `WR_TRANSCRIPTS_ROOT` (or legacy `BZ_TRANSCRIPTS_ROOT`) — the same env var the runner reads
   (`winter_fleet.runner.config.ENV_TRANSCRIPTS_ROOT`), so writer and reader agree on where files live. **When unset it falls
   back to a path under the fence** (beside the session-state directory, `engine.fence_base_dir`) — never the runner-side
   default of `~/.claude/projects`, which is the developer's real Claude Code session store.

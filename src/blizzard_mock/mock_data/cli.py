@@ -374,7 +374,8 @@ def cli() -> None:
 
 _URL_HELP = "Store URL (sqlite path or postgres DSN). Defaults to $DATABASE_URL."
 _DIR_HELP = (
-    "A hub or host runtime dir — reads its blizzard-hub.toml/blizzard-host.toml `db_url` (sugar for --url); "
+    "A hub or host runtime dir — reads its winter-hub.toml/winter-host.toml (or legacy blizzard-*.toml) "
+    "`db_url` (sugar for --url); "
     "a host dir also pins runner rows to its [[runner]] id and must already hold its data/host.db."
 )
 

@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx2 as httpx
 
+from blizzard_mock.setting_names import HOST_CONFIG_FILE
 from tests.support.fixture_apply_environment import FixtureApplyEnvironment, write_observation_driver
 
 #: This checkout.
@@ -76,7 +77,7 @@ def report(result: subprocess.CompletedProcess[str], code: int = 0) -> dict[str,
 def start_runner(target: FixtureApplyEnvironment) -> tuple[str, str]:
     """The host's address, and the one its runner's own routes mount at."""
     host = target.start_runner()
-    document = tomllib.loads((Path(target.env["BZ_RUNNER_RUNTIME"]) / "blizzard-host.toml").read_text())
+    document = tomllib.loads(HOST_CONFIG_FILE.resolve(Path(target.env["BZ_RUNNER_RUNTIME"])).read_text())
     return host, f"{host}/runners/{document['runner'][0]['id']}"
 
 

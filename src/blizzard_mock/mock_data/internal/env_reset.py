@@ -24,6 +24,7 @@ from blizzard_mock.harness.engine import write_fence_marker
 from blizzard_mock.mock_data.domain.fixture.application import ApplicationPlan
 from blizzard_mock.mock_data.domain.schema_contract import SchemaDriftError
 from blizzard_mock.mock_data.domain.seeding import hub_reset_boundary
+from blizzard_mock.setting_names import RUNNER_PORT
 
 from .fixture_application import FixtureExit, apply_fixtures, run_fixture_operation
 from .fixture_environment import FixtureEnvironment, resolve_environment
@@ -177,7 +178,7 @@ def _probe_forge(environment: FixtureEnvironment) -> None:
 
 
 def _probe_runner(environment: FixtureEnvironment) -> None:
-    url = f"http://127.0.0.1:{environment.variables.get('BZ_RUNNER_PORT', '')}"
+    url = f"http://127.0.0.1:{RUNNER_PORT.read(environment.variables) or ''}"
     environment.validate_runner_url(url)
     try:
         with httpx.Client(base_url=url, trust_env=False, follow_redirects=False) as client:

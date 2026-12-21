@@ -1,6 +1,6 @@
 """Unit coverage for ``--dir`` runtime-config resolution (``blizzard-mock:unit-test``).
 
-``internal/runtime_config`` reads a written ``blizzard-hub.toml``/``blizzard-host.toml``
+``internal/runtime_config`` reads a written hub/host config file under its Winter or legacy name
 independently — no ``blizzard`` import, no store connection.
 """
 
@@ -32,7 +32,7 @@ def test_missing_config_file_fails_naming_the_file(tmp_path: Path) -> None:
     with pytest.raises(RuntimeConfigError) as excinfo:
         resolve_db_url(tmp_path, store="hub")
     message = str(excinfo.value)
-    assert "blizzard-hub.toml" in message
+    assert "winter-hub.toml" in message
     assert str(tmp_path) in message
 
 
@@ -61,7 +61,7 @@ def test_a_host_without_its_default_store_is_refused_naming_migrate_and_creates_
 
 def test_a_legacy_runner_toml_is_not_a_host_runtime(tmp_path: Path) -> None:
     (tmp_path / "blizzard-runner.toml").write_text('db_url = "sqlite:///runner.db"\n')
-    with pytest.raises(RuntimeConfigError, match=r"blizzard-host\.toml does not exist"):
+    with pytest.raises(RuntimeConfigError, match=r"winter-host\.toml does not exist"):
         resolve_db_url(tmp_path, store="runner")
 
 
@@ -102,5 +102,32 @@ def test_missing_host_toml_fails_naming_the_file(tmp_path: Path) -> None:
     with pytest.raises(RuntimeConfigError) as excinfo:
         resolve_runner_id(tmp_path)
     message = str(excinfo.value)
-    assert "blizzard-host.toml" in message
+    assert "winter-host.toml" in message
     assert str(tmp_path) in message
+
+
+@pytest.mark.parametrize(("store", "name"), [("hub", "winter-hub.toml"), ("runner", "winter-host.toml")])
+def test_a_fresh_root_reads_its_winter_named_file(tmp_path: Path, store: str, name: str) -> None:
+    (tmp_path / name).write_text('db_url = "sqlite:///fresh.db"\n')
+    assert resolve_db_url(tmp_path, store=store) == "sqlite:///fresh.db"
+
+
+@pytest.mark.parametrize("store", ["hub", "runner"])
+def test_both_names_holding_the_same_bytes_read_as_one(tmp_path: Path, store: str) -> None:
+    stem = "hub" if store == "hub" else "host"
+    for name in (f"winter-{stem}.toml", f"blizzard-{stem}.toml"):
+        (tmp_path / name).write_text('db_url = "sqlite:///same.db"\n')
+    assert resolve_db_url(tmp_path, store=store) == "sqlite:///same.db"
+
+
+@pytest.mark.parametrize("store", ["hub", "runner"])
+def test_both_names_differing_are_refused_naming_both_files_and_no_value(tmp_path: Path, store: str) -> None:
+    stem = "hub" if store == "hub" else "host"
+    (tmp_path / f"winter-{stem}.toml").write_text('db_url = "sqlite:///new-secret.db"\n')
+    (tmp_path / f"blizzard-{stem}.toml").write_text('db_url = "sqlite:///old-secret.db"\n')
+    with pytest.raises(RuntimeConfigError) as excinfo:
+        resolve_db_url(tmp_path, store=store)
+    message = str(excinfo.value)
+    assert str(tmp_path / f"winter-{stem}.toml") in message
+    assert str(tmp_path / f"blizzard-{stem}.toml") in message
+    assert "secret" not in message

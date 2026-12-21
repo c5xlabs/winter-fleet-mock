@@ -15,6 +15,17 @@ from urllib.parse import urlsplit
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from blizzard_mock.setting_names import (
+    HOST_CONFIG_FILE,
+    HUB_CONFIG_FILE,
+    HUB_DB_URL,
+    HUB_PORT,
+    HUB_URL,
+    RUNNER_PORT,
+    ConfigFileName,
+    SettingConflict,
+)
+
 
 class EnvironmentRefusal(ValueError):
     """The selected environment does not describe safe fixture targets."""
@@ -48,8 +59,8 @@ class FixtureEnvironment:
     def validate_runner_url(self, url: str) -> None:
         """Fence the runner host's address against the environment's own runner port."""
         try:
-            port = int(self.variables["BZ_RUNNER_PORT"])
-        except (KeyError, ValueError):
+            port = int(RUNNER_PORT.read(self.variables) or "")
+        except ValueError:
             raise EnvironmentRefusal("environment has no valid runner port") from None
         _validate_origin(url, port, "runner")
 
@@ -79,9 +90,12 @@ def _inside(path: Path, root: Path, label: str) -> Path:
     return resolved
 
 
-def _store(runtime: Path, filename: str, default: str, override: str | None = None) -> None:
-    config = runtime / filename
-    _inside(config, runtime, filename)
+def _store(runtime: Path, config_file: ConfigFileName, default: str, override: str | None = None) -> None:
+    try:
+        config = config_file.resolve(runtime)
+    except SettingConflict as exc:
+        raise EnvironmentRefusal(str(exc)) from None
+    _inside(config, runtime, config.name)
     _inside(runtime / "data" / default, runtime, "store")
     raw: object = override
     if raw is None and config.exists():
@@ -111,11 +125,15 @@ def environment_from_values(env: str, workspace: Path, values: Mapping[str, str]
     if values.get("WINTER_ENV") != env:
         raise EnvironmentRefusal(f"winter did not resolve feature environment {env}")
     try:
-        hub_port = int(values["BZ_HUB_PORT"])
+        hub_port = int(HUB_PORT.read(values) or "")
         forge_port = int(values["BZ_FORGE_PORT"])
-        hub_url = values["BZ_HUB_URL"]
+        hub_url = HUB_URL.read(values)
+        if hub_url is None:
+            raise KeyError(HUB_URL.name)
         hub_runtime = Path(values["BZ_HUB_RUNTIME"])
         runner_runtime = Path(values["BZ_RUNNER_RUNTIME"])
+    except SettingConflict as exc:
+        raise EnvironmentRefusal(str(exc)) from None
     except (KeyError, ValueError) as exc:
         raise EnvironmentRefusal(f"environment {env} is missing valid target values") from exc
     if not (1 <= hub_port <= 65535 and 1 <= forge_port <= 65535):
@@ -127,8 +145,12 @@ def environment_from_values(env: str, workspace: Path, values: Mapping[str, str]
     for runtime, name in ((hub_runtime, "hub"), (runner_runtime, "runner")):
         if not runtime.is_absolute() or runtime.resolve() != (state / name).absolute():
             raise EnvironmentRefusal(f"{name} runtime is not the environment's own runtime")
-    _store(hub_runtime, "blizzard-hub.toml", "hub.db", values.get("BZ_HUB_DB_URL"))
-    _store(runner_runtime, "blizzard-host.toml", "host.db")
+    try:
+        hub_db_url = HUB_DB_URL.read(values)
+    except SettingConflict as exc:
+        raise EnvironmentRefusal(str(exc)) from None
+    _store(hub_runtime, HUB_CONFIG_FILE, "hub.db", hub_db_url)
+    _store(runner_runtime, HOST_CONFIG_FILE, "host.db")
     _inside(hub_runtime / "fixtures" / "ledger.db", hub_runtime, "ledger")
     return FixtureEnvironment(
         MappingProxyType(dict(values)), hub_url, f"http://127.0.0.1:{forge_port}", hub_runtime, runner_runtime

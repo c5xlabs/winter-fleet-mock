@@ -2,7 +2,7 @@
 
 Sourced from CLI flags with env fallbacks. The mock stands in for the real hub on the
 winter service band's hub port; a service-tier test that runs it out of process points
-the runner's ``BZ_HUB_URL`` at ``http://{host}:{port}``.
+the runner's ``WH_URL`` at ``http://{host}:{port}``.
 """
 
 from __future__ import annotations
@@ -13,10 +13,10 @@ from dataclasses import dataclass
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8421  # the real hub's band (+2); a test usually injects a free port
 
-ENV_HOST = "BZ_MOCK_HUB_HOST"
-ENV_PORT = "BZ_MOCK_HUB_PORT"
-ENV_NO_HOST_PLANE = "BZ_MOCK_HUB_NO_HOST_PLANE"
-ENV_OFFER_IDP = "BZ_MOCK_HUB_OFFER_IDP"
+ENV_HOST = "WH_MOCK_HUB_HOST"
+ENV_PORT = "WH_MOCK_HUB_PORT"
+ENV_NO_HOST_PLANE = "WH_MOCK_HUB_NO_HOST_PLANE"
+ENV_OFFER_IDP = "WH_MOCK_HUB_OFFER_IDP"
 
 
 def _env_flag(name: str) -> bool:

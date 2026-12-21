@@ -24,19 +24,21 @@ from blizzard_mock.claude_session import (
 from blizzard_mock.harness.engine import ITranscriptWriter, RunResult
 from blizzard_mock.harness.facades._text import render_ask_text
 from blizzard_mock.harness.facades._usage import MOCK_MODEL, synthesize_usage_tokens
+from blizzard_mock.setting_names import RUNNER_TRANSCRIPTS_ROOT
 
 #: Env var also read by the real runner; writer and reader must agree on this
 #: name. Never falls back to a real ``~/.claude/projects``.
-TRANSCRIPTS_ROOT_ENV_VAR = "BZ_TRANSCRIPTS_ROOT"
+TRANSCRIPTS_ROOT_ENV_VAR = RUNNER_TRANSCRIPTS_ROOT.name
 
 
 def transcripts_root(env: Mapping[str, str], *, fence_dir: Path) -> Path:
     """Where transcript files are written for this run.
 
-    Reads the explicit :data:`TRANSCRIPTS_ROOT_ENV_VAR` override; when unset,
-    falls back to a path under the fence rather than any real home directory.
+    Reads the explicit :data:`TRANSCRIPTS_ROOT_ENV_VAR` override, or its legacy
+    ``BZ_TRANSCRIPTS_ROOT`` spelling (both set must agree); when unset, falls back to a path under the
+    fence rather than any real home directory.
     """
-    override = env.get(TRANSCRIPTS_ROOT_ENV_VAR)
+    override = RUNNER_TRANSCRIPTS_ROOT.read(env)
     if override:
         return Path(override)
     return fence_dir / ".blizzard-mock-harness" / "transcripts"

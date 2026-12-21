@@ -18,6 +18,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from blizzard_mock.clock import SystemClock
+from blizzard_mock.setting_names import HUB_CONFIG_FILE, HUB_DB_URL, SettingConflict
 
 from ..domain.facts import FactRow
 from ..domain.fixture.activity import (
@@ -209,8 +210,11 @@ class _ReadStore:
 
 def _open_store(environment: FixtureEnvironment, tenant: str, writable: bool) -> ReflectedStore:
     runtime = environment.hub_runtime
-    raw = environment.variables.get("BZ_HUB_DB_URL")
-    config = runtime / "blizzard-hub.toml"
+    try:
+        raw = HUB_DB_URL.read(environment.variables)
+        config = HUB_CONFIG_FILE.resolve(runtime)
+    except SettingConflict as exc:
+        raise ApplicationRefusal(str(exc)) from None
     if raw is None and config.exists():
         with config.open("rb") as file:
             raw = tomllib.load(file).get("db_url")

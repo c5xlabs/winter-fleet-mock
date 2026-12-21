@@ -1,6 +1,6 @@
 """Outer-layer adapters for the mock-data seams (SQLAlchemy reflection, runtime-dir config).
 
-Everything that imports ``sqlalchemy`` or reads a ``blizzard-hub.toml``/
-``blizzard-host.toml`` off disk lives here, behind the Protocol the domain
+Everything that imports ``sqlalchemy`` or reads a hub/
+host config file off disk lives here, behind the Protocol the domain
 declares in ``../domain/seeding.py`` (``bzh:dependency-inversion``).
 """

@@ -18,16 +18,16 @@ from blizzard_mock.serve import listening_file_option, serve
 
 
 @click.command()
-@click.option("--host", envvar="BZ_MOCK_RUNNER_HOST", default=None, help="Bind host for the control API.")
-@click.option("--port", envvar="BZ_MOCK_RUNNER_PORT", type=int, default=None, help="Bind port for the control API.")
-@click.option("--hub-url", envvar="BZ_HUB_URL", default=None, help="The hub the driver targets.")
+@click.option("--host", envvar="WR_MOCK_RUNNER_HOST", default=None, help="Bind host for the control API.")
+@click.option("--port", envvar="WR_MOCK_RUNNER_PORT", type=int, default=None, help="Bind port for the control API.")
+@click.option("--hub-url", default=None, help="The hub the driver targets (env WH_URL, or legacy BZ_HUB_URL).")
 @click.option(
     "--token",
     envvar="BZ_HUB_TOKEN",
     default=None,
     help="The bearer token the driver presents; absent, it adds itself at the hub on start.",
 )
-@click.option("--name", envvar="BZ_MOCK_RUNNER_NAME", default=None, help="The name the driver registers under.")
+@click.option("--name", envvar="WR_MOCK_RUNNER_NAME", default=None, help="The name the driver registers under.")
 @listening_file_option
 def main(
     host: str | None,
