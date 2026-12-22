@@ -1,6 +1,6 @@
 # blizzard-mock
 
-The **mock fleet** for [blizzard](https://github.com/paul-gross/blizzard). Everything blizzard integrates with is a
+The **mock fleet** for [blizzard](https://github.com/c5xlabs/winter-fleet). Everything blizzard integrates with is a
 pluggable seam (`blizzard-context:/architecture/system-shape/pluggable-seams.md`, `bzh:pluggable-seams`), and every seam
 gets a controllable mock here.
 
