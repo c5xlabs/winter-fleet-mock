@@ -1,4 +1,4 @@
-"""Render the fixture workspace's ``.winter/config.toml``.
+"""Render the fixture workspace's ``.winter/config.toml`` and ``.winterrc``.
 
 Pure text generation: given toy repos and their ``file://`` origins, produce
 the minimal winter config declaring them as project repositories; every other
@@ -31,3 +31,8 @@ def render_config_toml(repos: Sequence[tuple[str, str]], *, main_branch: str = "
             "",
         ]
     return "\n".join(lines)
+
+
+def render_winterrc(workspace_version: str) -> str:
+    """Render the ``.winterrc`` that pins the workspace component the ``winter`` launcher runs in the fixture."""
+    return f'[versions]\nworkspace = "{workspace_version}"\n'
