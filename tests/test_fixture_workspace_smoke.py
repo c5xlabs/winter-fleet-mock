@@ -8,6 +8,7 @@ Two tiers:
 * **Component** — the genuine end-to-end: real git + real ``winter ws init`` +
   real env creation against a local winter source. Slow and environment-bound, so
   it is skipped unless ``$BLIZZARD_MOCK_WINTER_SOURCE`` names a local winter workspace.
+  Its Rust CLI twin is skipped unless ``$BLIZZARD_MOCK_WORKSPACE_VERSION`` names an installed version.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -224,6 +226,7 @@ def test_cli_mint_without_a_source_is_winter_free_even_inside_a_winter_workspace
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("BLIZZARD_MOCK_WINTER_SOURCE", raising=False)
+    monkeypatch.delenv("BLIZZARD_MOCK_WORKSPACE_VERSION", raising=False)
     monkeypatch.chdir(_make_winter_source(tmp_path))
     result = CliRunner().invoke(cli.main, ["mint", "--env", "alpha", "--scratch-root", str(tmp_path / "s")])
     assert result.exit_code == 0, result.output
@@ -245,6 +248,50 @@ def test_mint_with_a_winter_source_but_no_cli_refuses(tmp_path: Path) -> None:
     )
     with pytest.raises(FixtureError, match="winter CLI"):
         svc.mint("alpha")
+
+
+def test_mint_with_a_workspace_version_pins_it_and_runs_setup(tmp_path: Path) -> None:
+    winter = FakeWinterCli()
+    svc = FixtureWorkspaceService(
+        git=SubprocessGit(), winter=winter, scratch_root=tmp_path / "scratch", workspace_version="1.2.3"
+    )
+    layout = svc.mint("alpha")
+
+    assert winter.runs == [(layout.workspace, ["workspace", "setup"])]
+    assert tomllib.loads((layout.workspace / ".winterrc").read_text()) == {"versions": {"workspace": "1.2.3"}}
+    config = tomllib.loads((layout.workspace / ".winter" / "config.toml").read_text())
+    assert [repo["name"] for repo in config["project_repository"]] == ["toy-api", "toy-web"]
+    assert not (layout.workspace / "tools").exists()
+    manifest = json.loads(layout.manifest.read_text())
+    assert (manifest["workspace_version"], manifest["winter_source"]) == ("1.2.3", None)
+
+
+def test_mint_with_a_workspace_version_but_no_cli_refuses(tmp_path: Path) -> None:
+    svc = FixtureWorkspaceService(git=SubprocessGit(), scratch_root=tmp_path / "scratch", workspace_version="1.2.3")
+    with pytest.raises(FixtureError, match="winter CLI"):
+        svc.mint("alpha")
+
+
+def test_cli_refuses_a_winter_source_and_a_workspace_version_together(tmp_path: Path) -> None:
+    result = CliRunner().invoke(
+        cli.main,
+        [
+            *("mint", "--env", "alpha", "--scratch-root", str(tmp_path / "s")),
+            *("--winter-source", str(tmp_path), "--workspace-version", "1.2.3"),
+        ],
+    )
+    assert result.exit_code == 1
+    assert "not both" in result.output
+
+
+def test_cli_binding_flag_beats_the_other_bindings_variable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BLIZZARD_MOCK_WINTER_SOURCE", str(tmp_path))
+    monkeypatch.delenv("BLIZZARD_MOCK_WORKSPACE_VERSION", raising=False)
+    assert cli.resolve_binding(None, "1.2.3") == (None, "1.2.3")
+    monkeypatch.delenv("BLIZZARD_MOCK_WINTER_SOURCE")
+    monkeypatch.setenv("BLIZZARD_MOCK_WORKSPACE_VERSION", "1.2.3")
+    assert cli.resolve_binding(None, None) == (None, "1.2.3")
+    assert cli.resolve_binding(str(tmp_path), None) == (tmp_path.resolve(), None)
 
 
 def test_cli_help_lists_verbs() -> None:
@@ -288,4 +335,23 @@ def test_real_winter_ws_init_and_env_creation(tmp_path: Path, monkeypatch: pytes
     # The real CLI can create a feature env inside the fixture (the runner's acquire path).
     SubprocessWinterCli().run(layout.workspace, ["ws", "init", "alpha"])
     for repo in ("toy-api", "toy-web"):
+        assert (layout.workspace / "alpha" / repo).is_dir()
+
+
+def test_real_winter_workspace_setup_and_env_creation(tmp_path: Path) -> None:
+    version = os.environ.get("BLIZZARD_MOCK_WORKSPACE_VERSION")
+    if not version:
+        pytest.skip("no winter workspace version (set BLIZZARD_MOCK_WORKSPACE_VERSION to an installed one)")
+
+    from blizzard_mock.fixture_workspace.internal.subprocess_winter import SubprocessWinterLauncher
+
+    winter = SubprocessWinterLauncher()
+    svc = FixtureWorkspaceService(
+        git=SubprocessGit(), winter=winter, scratch_root=tmp_path / "scratch", workspace_version=version
+    )
+    layout = svc.mint("alpha")
+    winter.run(layout.workspace, ["workspace", "env", "create", "alpha"])
+
+    for repo in ("toy-api", "toy-web"):
+        assert (layout.workspace / "projects" / repo / ".git").exists()
         assert (layout.workspace / "alpha" / repo).is_dir()

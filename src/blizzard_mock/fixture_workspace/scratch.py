@@ -15,7 +15,7 @@ from pathlib import Path
 class FixtureLayout:
     """The resolved on-disk layout of one per-env fixture workspace: ``origins/``
     (bare git origins), ``workspace/`` (empty, or a real winter workspace root when
-    minted with a winter source), and ``fixture.json``, under a per-env scratch path.
+    minted with a winter source or workspace version), and ``fixture.json``, under a per-env scratch path.
     """
 
     env: str

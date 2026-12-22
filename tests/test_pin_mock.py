@@ -104,6 +104,9 @@ def test_the_winter_cli_subprocess_runs_with_cwd_pinned_to_the_fixtures_own_cli(
     assert "UV_PYTHON" not in env
     assert env["WINTER_TEST_ENV"] == "preserved"
 
+    subprocess_winter.SubprocessWinterLauncher().run(workspace, ["workspace", "setup"])
+    assert recorded[1][:2] == (["winter", "workspace", "setup"], str(workspace))
+
 
 # --------------------------------------------------------------------------- #
 # forge: check-run correlation

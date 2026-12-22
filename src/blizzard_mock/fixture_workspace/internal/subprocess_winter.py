@@ -1,8 +1,7 @@
-"""Run the real winter CLI against a fixture — the ``IWinterCli`` adapter.
+"""Run the real winter CLI against a fixture — the ``IWinterCli`` adapters.
 
-Invokes the fixture's own ``tools/winter-cli`` via ``uv run``, CWD
-pinned there so winter's root-walk resolves the fixture rather than the outer
-workspace (pinned by ``tests/test_pin_mock.py``).
+Each runs from inside the fixture, so winter's root-walk resolves it rather than the outer workspace
+(pinned by ``tests/test_pin_mock.py``).
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ class SubprocessWinterCli:
     def run(self, workspace: Path, args: Sequence[str]) -> None:
         cli = self._cli_dir(workspace)
         cmd = ["uv", "run", "--project", str(cli), "winter", *args]
-        self._run(cmd, cwd=cli, what=f"winter {' '.join(args)}")
+        _run(cmd, cwd=cli, what=f"winter {' '.join(args)}")
         log.info("fixture.winter.run", workspace=str(workspace), args=list(args))
 
     @staticmethod
@@ -40,8 +39,17 @@ class SubprocessWinterCli:
             raise FixtureError(f"no tools/winter-cli under fixture workspace {workspace}")
         return cli
 
-    @staticmethod
-    def _run(cmd: list[str], *, cwd: Path, what: str) -> None:
+
+class SubprocessWinterLauncher:
+    """``IWinterCli`` over the ``winter`` launcher on ``PATH``."""
+
+    def run(self, workspace: Path, args: Sequence[str]) -> None:
+        _run(["winter", *args], cwd=workspace, what=f"winter {' '.join(args)}")
+        log.info("fixture.winter.run", workspace=str(workspace), args=list(args))
+
+
+def _run(cmd: list[str], *, cwd: Path, what: str) -> None:
+    try:
         result = subprocess.run(
             cmd,
             cwd=str(cwd),
@@ -49,6 +57,8 @@ class SubprocessWinterCli:
             capture_output=True,
             text=True,
         )
-        if result.returncode != 0:
-            tail = (result.stderr or result.stdout).strip()[-2000:]
-            raise FixtureError(f"{what} failed ({result.returncode}): {tail}")
+    except FileNotFoundError as exc:
+        raise FixtureError(f"{what} failed: no {cmd[0]} on PATH") from exc
+    if result.returncode != 0:
+        tail = (result.stderr or result.stdout).strip()[-2000:]
+        raise FixtureError(f"{what} failed ({result.returncode}): {tail}")

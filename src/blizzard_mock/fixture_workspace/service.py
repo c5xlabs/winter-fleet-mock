@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from blizzard_mock.fixture_workspace.config import render_config_toml
+from blizzard_mock.fixture_workspace.config import render_config_toml, render_winterrc
 from blizzard_mock.fixture_workspace.errors import FixtureError
 from blizzard_mock.fixture_workspace.scratch import FixtureLayout
 from blizzard_mock.fixture_workspace.seed import TOY_REPOS, RepoSeed
@@ -47,10 +47,7 @@ class IWinterCli(Protocol):
 class FixtureWorkspaceService:
     """Mints, tears down, and locates per-env fixture workspaces.
 
-    Winter-free by default: ``mint`` produces the seeded bare origins and an empty
-    ``workspace/`` directory. Giving a ``winter_source`` (and the ``winter`` seam to
-    drive it) additionally clones the framework into ``workspace/`` and runs
-    ``ws init`` against the origins.
+    A ``winter_source`` or ``workspace_version`` makes ``workspace/`` a real winter workspace.
     """
 
     def __init__(
@@ -60,13 +57,17 @@ class FixtureWorkspaceService:
         scratch_root: Path,
         winter: IWinterCli | None = None,
         winter_source: Path | None = None,
+        workspace_version: str | None = None,
         clock: Callable[[], datetime] | None = None,
         repos: Sequence[RepoSeed] = TOY_REPOS,
     ) -> None:
         self._git = git
         self._winter = winter
         self._scratch_root = scratch_root
+        if winter_source is not None and workspace_version is not None:
+            raise FixtureError("a fixture takes a winter source or a workspace version, not both")
         self._winter_source = winter_source
+        self._workspace_version = workspace_version
         self._now = clock if clock is not None else datetime.now
         self._repos = tuple(repos)
 
@@ -87,6 +88,8 @@ class FixtureWorkspaceService:
                 f"use `reset` to re-mint from clean, or `destroy` first"
             )
         winter_source = self._winter_source
+        if self._workspace_version is not None and self._winter is None:
+            raise FixtureError("a workspace version needs a winter CLI to drive it")
         if winter_source is not None:
             if self._winter is None:
                 raise FixtureError("a winter source needs a winter CLI to drive it")
@@ -102,7 +105,12 @@ class FixtureWorkspaceService:
             self._git.init_bare(bare)
             self._git.seed_repo(bare, repo.files, repo.message)
 
-        if winter_source is None:
+        if self._workspace_version is not None:
+            self._write_config(layout)
+            (layout.workspace / ".winterrc").write_text(render_winterrc(self._workspace_version))
+            assert self._winter is not None
+            self._winter.run(layout.workspace, ["workspace", "setup"])
+        elif winter_source is None:
             layout.workspace.mkdir(parents=True, exist_ok=True)
         else:
             # The winter framework comes from a LOCAL source's committed master — no
@@ -152,6 +160,7 @@ class FixtureWorkspaceService:
             "workspace": str(layout.workspace),
             "origins": str(layout.origins),
             "winter_source": None if self._winter_source is None else str(self._winter_source),
+            "workspace_version": self._workspace_version,
             "repos": [
                 {
                     "name": repo.name,
