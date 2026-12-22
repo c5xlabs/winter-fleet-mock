@@ -94,6 +94,8 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: paul-gross/winter
+          # The last commit holding the Python CLI at tools/winter-cli, which the fixtures run.
+          ref: 8e29a6e582a9c75bd0feb71bb33562c8454ed232
           path: winter
           persist-credentials: false
       - name: Check out winter service provider
