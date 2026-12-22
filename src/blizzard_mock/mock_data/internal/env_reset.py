@@ -18,8 +18,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from blizzard_mock.fixture_workspace.errors import FixtureError
 from blizzard_mock.fixture_workspace.internal.subprocess_git import SubprocessGit
-from blizzard_mock.fixture_workspace.internal.subprocess_winter import SubprocessWinterCli
-from blizzard_mock.fixture_workspace.service import FixtureWorkspaceService
+from blizzard_mock.fixture_workspace.internal.subprocess_winter import SubprocessWinterCli, SubprocessWinterLauncher
+from blizzard_mock.fixture_workspace.service import FixtureWorkspaceService, IWinterCli
 from blizzard_mock.harness.engine import write_fence_marker
 from blizzard_mock.mock_data.domain.fixture.application import ApplicationPlan
 from blizzard_mock.mock_data.domain.schema_contract import SchemaDriftError
@@ -33,6 +33,7 @@ from .fixture_hub import GraphSync, read_hub, read_identity, sync_graphs
 from .fixture_ledger import delete_ledger
 from .reflected_store import ReflectedStore, create_seed_engine, hub_global_tables, is_runner_registered
 from .runtime_config import RuntimeConfigError, resolve_db_url, resolve_runner_id
+from .winter_commands import is_python_workspace, winter_commands
 
 #: How long step 6 waits for the restarted runner to register before failing.
 REGISTRATION_TIMEOUT_SECONDS = 120.0
@@ -199,12 +200,21 @@ def _reset_hub_store(environment: FixtureEnvironment) -> None:
 
 
 def _mint_origins(env: str, environment: FixtureEnvironment) -> None:
+    """Re-mint the fixture workspace with the CLI the development workspace runs on."""
     variables = environment.variables
+    source = Path(variables[_WINTER_SOURCE])
+    winter: IWinterCli
+    if is_python_workspace(source):
+        winter, winter_source, version = SubprocessWinterCli(), source, None
+    else:
+        winter = launcher = SubprocessWinterLauncher()
+        winter_source, version = None, launcher.workspace_version(source)
     FixtureWorkspaceService(
         git=SubprocessGit(),
-        winter=SubprocessWinterCli(),
+        winter=winter,
         scratch_root=Path(variables[_SCRATCH_ROOT]),
-        winter_source=Path(variables[_WINTER_SOURCE]),
+        winter_source=winter_source,
+        workspace_version=version,
     ).reset(env)
     write_fence_marker(Path(variables[_FIXTURE_WORKSPACE]))
 
@@ -218,12 +228,11 @@ def _apply_shell(paths: Sequence[Path], env: str, workspace: Path) -> Applicatio
 
 
 def _restart_runner(env: str, workspace: Path) -> None:
-    result = subprocess.run(
-        ["winter", "service", "restart", f"{env}/runner"], cwd=workspace, capture_output=True, text=True, check=False
-    )
+    command = [*winter_commands(workspace).restart_service, f"{env}/runner"]
+    result = subprocess.run(command, cwd=workspace, capture_output=True, text=True, check=False)
     if result.returncode:
         tail = (result.stderr or result.stdout).strip()[-500:]
-        raise subprocess.SubprocessError(f"winter service restart {env}/runner exited {result.returncode}: {tail}")
+        raise subprocess.SubprocessError(f"{' '.join(command)} exited {result.returncode}: {tail}")
 
 
 def _read_runner_id(runner_runtime: Path) -> str | None:

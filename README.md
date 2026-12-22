@@ -56,6 +56,9 @@ runs the real runner against the mock hub. Both **fail** rather than skip when t
 never checked is not a green. A winter feature environment supplies the sibling by construction; elsewhere, point
 `$BLIZZARD_SOURCE` and `$BLIZZARD_RUNNER_BIN` at the checkout and its runner binary.
 
+It also needs a workspace that vendors the Python CLI: the `needs_blizzard` tests that start services **fail** without
+one. [Acceptance proof](#acceptance-proof) says which workspace they use and how to name another.
+
 `vale --output=line .` (`styles/Blizzard/ProcessReference.yml` against `.vale.ini`'s `[*.md]` and
 `[{src,tests}/**/*.py]` sections) fails on a repo or hub tracker number, an issue or PR number, a review-finding id, a
 bare decision or finding id, a phase, or a lettered-change token in a comment, docstring, or `.md` file — state the fact
@@ -86,7 +89,10 @@ the harness over its façade CLI, git over real `file://` pushes and merges.
 uv run pytest -m e2e
 ```
 
-It skips unless `$BLIZZARD_MOCK_WINTER_SOURCE` names a local winter workspace.
+It skips unless `$BLIZZARD_MOCK_WINTER_SOURCE` names a local workspace that vendors the Python CLI. The
+`needs_blizzard` tests that start services need the same source, with the `winter-service-process-compose` extension
+installed, and default to the workspace this checkout sits in. In a workspace on the Winter Workspace CLI, name one laid
+out as the `parity` job of `.github/workflows/gate.yml` does.
 
 ## License
 

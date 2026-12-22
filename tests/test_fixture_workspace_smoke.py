@@ -7,7 +7,8 @@ Two tiers:
   minting structure is asserted without the slow real ``winter ws init``.
 * **Component** — the genuine end-to-end: real git + real ``winter ws init`` +
   real env creation against a local winter source. Slow and environment-bound, so
-  it is skipped unless ``$BLIZZARD_MOCK_WINTER_SOURCE`` names a local winter workspace.
+  it is skipped unless ``$BLIZZARD_MOCK_WINTER_SOURCE`` names a local workspace that
+  vendors the Python CLI.
   Its Rust CLI twin is skipped unless ``$BLIZZARD_MOCK_WORKSPACE_VERSION`` names an installed version.
 """
 
@@ -350,6 +351,7 @@ def test_real_winter_workspace_setup_and_env_creation(tmp_path: Path) -> None:
         git=SubprocessGit(), winter=winter, scratch_root=tmp_path / "scratch", workspace_version=version
     )
     layout = svc.mint("alpha")
+    assert winter.workspace_version(layout.workspace) == version
     winter.run(layout.workspace, ["workspace", "env", "create", "alpha"])
 
     for repo in ("toy-api", "toy-web"):

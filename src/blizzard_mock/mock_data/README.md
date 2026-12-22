@@ -53,8 +53,11 @@ seeded as before.
 - `reset --env <name>` — **implemented**. Returns a feature env to what a fresh `up` gives it and re-joins its runner,
   running the steps of the fixture spec's Reset
   (`winter-planning:/projects/fleet/delivered/advanced-mocking/spec/fixture-format.md`) in `internal/env_reset.py`. It
-  resolves every target from `winter env --resolve`, so it takes no `--url` or `--dir`; exit codes are the fixture
-  verbs' (0, 2, 3, 4).
+  resolves every target from what `winter` exports for the environment, so it takes no `--url` or `--dir`; exit codes
+  are the fixture verbs' (0, 2, 3, 4). `internal/winter_commands.py` picks the CLI: a workspace holding
+  `tools/winter-cli/pyproject.toml` is run by the Python CLI (`winter env --resolve`, `winter service restart`), any
+  other by `winter workspace` (`env export --resolve`, `service restart`). The fixture workspace is minted with the same
+  one: a clone of the development workspace for Python, the Winter Workspace version selected there otherwise.
 - `reset --store hub|runner --url <sqlite|dsn>` — **implemented**. Reflects the live schema and deletes every row from
   every domain table in FK-safe order (children before parents), skipping Alembic's own `alembic_version` bookkeeping
   table — deleting its row would un-stamp the store's migration state without dropping a single table, so the *next*
