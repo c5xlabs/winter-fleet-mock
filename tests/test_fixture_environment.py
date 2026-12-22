@@ -71,17 +71,82 @@ def test_refuses_external_stores(tmp_path: Path, values: dict[str, str], url: st
         environment_from_values("feature", tmp_path, values)
 
 
-def test_winter_output_is_only_substitution_source(
-    tmp_path: Path, values: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    binary = tmp_path / "winter"
+def _workspace(tmp_path: Path, *, python: bool) -> Path:
+    """A workspace root of either CLI; the Winter Workspace one keeps the virtualenv a conversion leaves behind."""
+    cli = tmp_path / "tools" / "winter-cli"
+    (cli / ".venv").mkdir(parents=True)
+    if python:
+        (cli / "pyproject.toml").write_text("[project]\nname = 'winter-cli'\n")
+    return tmp_path
+
+
+def _winter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, values: dict[str, str]) -> None:
+    """The only program on ``PATH``: a ``winter`` that exports ``values`` for ``command`` and refuses any other."""
+    binary = tmp_path / "bin" / "winter"
+    binary.parent.mkdir()
     output = "\n".join(f"export {key}='{value}'" for key, value in values.items())
-    binary.write_text(f"#!/bin/sh\nprintf '%s\\n' \"{output}\"\n")
+    binary.write_text(
+        f"#!/bin/sh\n[ \"$*\" = '{command}' ] || {{ echo secret >&2; exit 2; }}\nprintf '%s\\n' \"{output}\"\n"
+    )
     binary.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("PATH", str(binary.parent))
+
+
+_PYTHON_EXPORT = "env --resolve feature"
+_WORKSPACE_EXPORT = "workspace env export --resolve feature"
+
+
+@pytest.mark.parametrize(("python", "command"), [(True, _PYTHON_EXPORT), (False, _WORKSPACE_EXPORT)])
+def test_winter_output_is_only_substitution_source(
+    tmp_path: Path, values: dict[str, str], monkeypatch: pytest.MonkeyPatch, python: bool, command: str
+) -> None:
+    _winter(tmp_path, monkeypatch, command, values)
     monkeypatch.setenv("AMBIENT_ONLY", "secret")
-    target = resolve_environment("feature", tmp_path)
+    target = resolve_environment("feature", _workspace(tmp_path, python=python))
+    assert target.hub_url == values["BZ_HUB_URL"]
     assert "AMBIENT_ONLY" not in target.variables
+
+
+@pytest.mark.parametrize(("python", "other"), [(True, _WORKSPACE_EXPORT), (False, _PYTHON_EXPORT)])
+def test_a_workspaces_failed_export_is_refused_without_trying_the_other_cli(
+    tmp_path: Path, values: dict[str, str], monkeypatch: pytest.MonkeyPatch, python: bool, other: str
+) -> None:
+    _winter(tmp_path, monkeypatch, other, values)
+    with pytest.raises(EnvironmentRefusal, match=r"cannot resolve environment feature: .* exited 2") as refusal:
+        resolve_environment("feature", _workspace(tmp_path, python=python))
+    assert "secret" not in str(refusal.value)
+
+
+def test_a_missing_winter_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(EnvironmentRefusal, match="cannot run winter"):
+        resolve_environment("feature", tmp_path)
+
+
+@pytest.mark.parametrize(("python", "command"), [(True, _PYTHON_EXPORT), (False, _WORKSPACE_EXPORT)])
+@pytest.mark.parametrize(
+    ("name", "value", "refusal"),
+    [
+        ("WINTER_ENV", "other", "did not resolve feature environment"),
+        ("BZ_HUB_URL", "http://127.0.0.1:9999", "hub endpoint"),
+        ("BZ_HUB_RUNTIME", "/elsewhere/hub", "hub runtime"),
+        ("BZ_RUNNER_RUNTIME", "/elsewhere/runner", "runner runtime"),
+        ("BZ_HUB_DB_URL", "sqlite:////etc/other.db", "store"),
+    ],
+)
+def test_an_export_naming_another_target_is_refused_in_either_workspace(
+    tmp_path: Path,
+    values: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    python: bool,
+    command: str,
+    name: str,
+    value: str,
+    refusal: str,
+) -> None:
+    _winter(tmp_path, monkeypatch, command, {**values, name: value})
+    with pytest.raises(EnvironmentRefusal, match=refusal):
+        resolve_environment("feature", _workspace(tmp_path, python=python))
 
 
 def test_runner_url_is_fenced_to_the_environments_runner_port(tmp_path: Path, values: dict[str, str]) -> None:

@@ -19,6 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from blizzard_mock.clock import FixedClock as RunnerFixedClock
+from blizzard_mock.fixture_workspace.errors import FixtureError
 from blizzard_mock.fixture_workspace.internal import subprocess_winter
 from blizzard_mock.forge.app import create_app as create_forge_app
 from blizzard_mock.forge.config import ForgeConfig
@@ -106,6 +107,17 @@ def test_the_winter_cli_subprocess_runs_with_cwd_pinned_to_the_fixtures_own_cli(
 
     subprocess_winter.SubprocessWinterLauncher().run(workspace, ["workspace", "setup"])
     assert recorded[1][:2] == (["winter", "workspace", "setup"], str(workspace))
+
+
+def test_a_launcher_that_prints_no_workspace_version_fails_the_mint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fake_run(cmd: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(list(cmd), 0, "winter 0.3.0\n", "")
+
+    monkeypatch.setattr(subprocess_winter.subprocess, "run", _fake_run)
+    with pytest.raises(FixtureError, match="printed no version"):
+        subprocess_winter.SubprocessWinterLauncher().workspace_version(tmp_path)
 
 
 # --------------------------------------------------------------------------- #

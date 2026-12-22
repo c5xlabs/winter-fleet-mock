@@ -27,7 +27,7 @@ and merges — with no in-process shortcuts:
 
 Slow and environment-bound (a real ``winter ws init``, a real forge subprocess),
 so it is marked ``e2e`` and skipped unless ``$BLIZZARD_MOCK_WINTER_SOURCE`` names a
-local winter workspace.
+local workspace that vendors the Python CLI.
 
 Reproduce with::
 

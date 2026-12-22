@@ -28,9 +28,10 @@ a real merge into bare `main`. The origins directory is exposed by `blizzard-moc
 exactly this wiring.
 
 **No network with a local winter.** With a winter source the framework is cloned (`git clone`) from that **source's
-committed master** (a workspace whose `tools/winter-cli/` ships the CLI, e.g. the blizzard workspace). With a workspace
-version already installed the launcher runs its cached copy; one it does not hold it downloads. Neither is ever
-discovered implicitly: a cwd inside a winter workspace does not make a fixture winter-bound.
+committed master** (a workspace whose `tools/winter-cli/` ships the CLI). With a workspace version already installed the
+launcher runs its cached copy; one it does not hold it downloads. `blizzard-mock-fixture` uses only the one it is given:
+a cwd inside a winter workspace does not make a fixture winter-bound. `blizzard-mock-data reset --env` takes neither as
+an option; it passes the CLI that the environment's development workspace runs on.
 
 ## Scratch-path convention & layout
 

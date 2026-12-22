@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+import os
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -12,6 +14,7 @@ import pytest
 from blizzard_mock.fixture_workspace.errors import FixtureError
 from blizzard_mock.mock_data.domain.fixture.application import ApplicationPlan, Difference
 from blizzard_mock.mock_data.domain.schema_contract import SchemaDriftError
+from blizzard_mock.mock_data.internal import env_reset
 from blizzard_mock.mock_data.internal.env_reset import (
     REGISTRATION_TIMEOUT_SECONDS,
     Collaborators,
@@ -288,3 +291,74 @@ def test_a_failed_step_exits_four_naming_it(
 
     assert excinfo.value.code == 4
     assert str(excinfo.value).startswith(step)
+
+
+def _development_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, python: bool) -> tuple[Path, Path]:
+    """A committed workspace of either CLI, and the log its stand-in ``winter`` and ``uv`` write their calls to."""
+    root = tmp_path / "winter"
+    (root / ".winter").mkdir(parents=True)
+    (root / ".winter" / "config.toml").write_text("")
+    if python:
+        (root / "tools" / "winter-cli").mkdir(parents=True)
+        (root / "tools" / "winter-cli" / "pyproject.toml").write_text("[project]\nname = 'winter-cli'\n")
+    identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "-A"], [*identity, "commit", "-q", "-m", "seed"]):
+        subprocess.run(["git", "-C", str(root), *args], check=True)
+    log = tmp_path / "calls"
+    programs = tmp_path / "bin"
+    programs.mkdir()
+    for name in ("winter", "uv"):
+        program = programs / name
+        program.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' \"$PWD: {name} $*\" >> '{log}'\n"
+            '[ "$*" != "workspace --version" ] || echo "winter-workspace 1.2.3"\n'
+        )
+        program.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
+    return root, log
+
+
+def test_origins_are_minted_with_the_python_cli_the_workspace_vendors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, log = _development_workspace(tmp_path, monkeypatch, python=True)
+    variables = _variables(tmp_path)
+
+    env_reset._collaborators().mint_origins(_ENV, _environment(variables))  # pyright: ignore[reportPrivateUsage]
+
+    toy = Path(variables["BZ_WORKSPACE_ROOT"])
+    cli = toy / "tools" / "winter-cli"
+    assert log.read_text().splitlines() == [f"{cli}: uv run --project {cli} winter ws init"]
+    manifest = json.loads((toy.parent / "fixture.json").read_text())
+    assert (manifest["winter_source"], manifest["workspace_version"]) == (str(root), None)
+
+
+def test_origins_are_minted_with_the_winter_workspace_version_selected_in_the_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, log = _development_workspace(tmp_path, monkeypatch, python=False)
+    variables = _variables(tmp_path)
+
+    env_reset._collaborators().mint_origins(_ENV, _environment(variables))  # pyright: ignore[reportPrivateUsage]
+
+    toy = Path(variables["BZ_WORKSPACE_ROOT"])
+    assert log.read_text().splitlines() == [
+        f"{root}: winter workspace --version",
+        f"{toy}: winter workspace setup",
+    ]
+    manifest = json.loads((toy.parent / "fixture.json").read_text())
+    assert (manifest["winter_source"], manifest["workspace_version"]) == (None, "1.2.3")
+
+
+@pytest.mark.parametrize(
+    ("python", "command"),
+    [(True, "winter service restart feature/runner"), (False, "winter workspace service restart feature/runner")],
+)
+def test_the_runner_is_restarted_by_the_workspaces_own_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, python: bool, command: str
+) -> None:
+    root, log = _development_workspace(tmp_path, monkeypatch, python=python)
+
+    env_reset._collaborators().restart_runner(_ENV, root)  # pyright: ignore[reportPrivateUsage]
+
+    assert log.read_text().splitlines() == [f"{root}: {command}"]

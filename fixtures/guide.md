@@ -19,7 +19,7 @@ ingested, gardening records (four weekly dependency-hygiene sweeps with the find
 closure, two of them answering findings), an event log, and, on the env's own runner, a parked ask, a takeover, and
 transcripts, one fanning out to a subagent. What the env's hub, mock forge, and fixture workspace held before is gone,
 apart from what a reset keeps: tenants with their `default` project and urgency, people, memberships, and hub-wide
-settings. Nothing runs it on `winter provision`.
+settings. Provisioning an environment never runs it.
 
 It exits `2` before any write when the hub, forge, or runner is down, naming that service. A reset that does not finish
 ends it with the reset's code; otherwise the code is the apply's (below), or `3` when only the env shell was left
@@ -69,7 +69,7 @@ uv run blizzard-mock-data fixture apply fixtures/env/shell.yaml --env my-env
 
 Run these from the mock checkout in the workspace, or use paths to your own fixture files. Both commands accept one or
 more files or directories; directories supply their immediate `*.yaml` files. `--env` is required: targets and `${NAME}`
-values come from `winter env --resolve` for that environment, not ambient database or `BZ_*` variables. The target must
+values come from what `winter` exports for that environment, not ambient database or `BZ_*` variables. The target must
 pass the local environment safety checks.
 
 Without `--tenant`, both commands target the env's first tenant. `--tenant <name>` targets a tenant by name. It is found
@@ -449,7 +449,8 @@ shell's forge and credential.
 
 Delete the tenant before `blizzard-mock-data reset --env` or `starter`. A reset keeps tenants, and while the hub holds a
 second one the env's runner cannot be added again: the reset fails at its runner step, and the next `service up` leaves
-the runner down. With `$BZ_HUB_URL` from `winter env <env>`, read the tenant's id from the listing, then delete it:
+the runner down. With `$BZ_HUB_URL` from `winter workspace env export <env>` (`winter env <env>` on the Python CLI),
+read the tenant's id from the listing, then delete it:
 
 ```sh
 curl -s "$BZ_HUB_URL/api/admin/tenants"

@@ -47,8 +47,16 @@ class SubprocessWinterLauncher:
         _run(["winter", *args], cwd=workspace, what=f"winter {' '.join(args)}")
         log.info("fixture.winter.run", workspace=str(workspace), args=list(args))
 
+    def workspace_version(self, workspace: Path) -> str:
+        """The Winter Workspace version the launcher runs in ``workspace``, whichever file selects it."""
+        what = "winter workspace --version"
+        printed = _run(["winter", "workspace", "--version"], cwd=workspace, what=what).split()
+        if len(printed) != 2 or printed[0] != "winter-workspace":
+            raise FixtureError(f"{what} printed no version: {' '.join(printed)!r}")
+        return printed[1]
 
-def _run(cmd: list[str], *, cwd: Path, what: str) -> None:
+
+def _run(cmd: list[str], *, cwd: Path, what: str) -> str:
     try:
         result = subprocess.run(
             cmd,
@@ -62,3 +70,4 @@ def _run(cmd: list[str], *, cwd: Path, what: str) -> None:
     if result.returncode != 0:
         tail = (result.stderr or result.stdout).strip()[-2000:]
         raise FixtureError(f"{what} failed ({result.returncode}): {tail}")
+    return result.stdout

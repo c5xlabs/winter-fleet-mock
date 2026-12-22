@@ -26,6 +26,8 @@ from blizzard_mock.setting_names import (
     SettingConflict,
 )
 
+from .winter_commands import winter_commands
+
 
 class EnvironmentRefusal(ValueError):
     """The selected environment does not describe safe fixture targets."""
@@ -159,11 +161,17 @@ def environment_from_values(env: str, workspace: Path, values: Mapping[str, str]
 
 def resolve_environment(env: str, workspace: Path) -> FixtureEnvironment:
     """Resolve the named feature using winter's shell-safe export output."""
-    result = subprocess.run(
-        ["winter", "env", "--resolve", env], cwd=workspace, capture_output=True, text=True, check=False
-    )
+    command = [*winter_commands(workspace).export_env, env]
+    try:
+        result = subprocess.run(command, cwd=workspace, capture_output=True, text=True, check=False)
+    except OSError as exc:
+        raise EnvironmentRefusal(f"cannot resolve environment {env}: cannot run winter: {exc.strerror}") from None
     if result.returncode:
-        raise EnvironmentRefusal(f"cannot resolve environment {env}")
+        # Winter's stderr stays out of the refusal: a failed lookup's can hold the values it read.
+        raise EnvironmentRefusal(
+            f"cannot resolve environment {env}: `{' '.join(command)}` exited {result.returncode}; "
+            f"run it in {workspace} to see why"
+        )
     values: dict[str, str] = {}
     for line in result.stdout.splitlines():
         try:
