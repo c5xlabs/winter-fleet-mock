@@ -52,9 +52,15 @@ class Names:
     sources: Mapping[str, str] = field(default_factory=dict[str, str])
     runners: Mapping[str, str] = field(default_factory=dict[str, str])
     chunks: Mapping[str, str] = field(default_factory=dict[str, str])
+    #: The current username of each user id an actor column holds; any other actor, such as a hub word, is shown as
+    #: written, as the hub shows it.
+    people: Mapping[str, str] = field(default_factory=dict[str, str])
 
     def node(self, node_id: str) -> str:
         return self.nodes.get(node_id, (node_id, ""))[0]
+
+    def person(self, actor: object) -> str:
+        return self.people.get(str(actor), str(actor))
 
 
 @dataclass(frozen=True)
@@ -288,7 +294,7 @@ def _newest(rows: Rows, table: str, column: str) -> Mapping[str, object] | None:
     return max(rows.get(table, ()), key=lambda row: _at(row, column), default=None)
 
 
-def _questions(rows: Rows) -> tuple[HeldQuestion, ...]:
+def _questions(rows: Rows, names: Names) -> tuple[HeldQuestion, ...]:
     answers = {str(row["question_id"]): row for row in rows.get("question_answers", ())}
     delivered = {str(row["question_id"]) for row in rows.get("answer_deliveries", ())}
     found: list[HeldQuestion] = []
@@ -303,7 +309,7 @@ def _questions(rows: Rows) -> tuple[HeldQuestion, ...]:
                 if answer is None
                 else HeldAnswer(
                     str(answer["answer"]),
-                    str(answer["answered_by"]),
+                    names.person(answer["answered_by"]),
                     _at(answer, "answered_at"),
                     str(row["question_id"]) in delivered,
                 ),
@@ -370,8 +376,8 @@ def held_chunk(chunk: Mapping[str, object], rows: Rows, names: Names) -> HeldChu
         artifacts=tuple(
             _artifact(row, names) for row in sorted(rows.get("artifacts", ()), key=lambda row: int(str(row["seq"])))
         ),
-        pause=None if pause is None else (str(pause["set_by"]), _at(pause, "set_at")),
-        stop=None if stop is None else (str(stop["stopped_by"]), _at(stop, "stopped_at")),
+        pause=None if pause is None else (names.person(pause["set_by"]), _at(pause, "set_at")),
+        stop=None if stop is None else (names.person(stop["stopped_by"]), _at(stop, "stopped_at")),
         escalation=None
         if escalation is None
         else (
@@ -379,7 +385,7 @@ def held_chunk(chunk: Mapping[str, object], rows: Rows, names: Names) -> HeldChu
             None if escalation["detail"] is None else str(escalation["detail"]),
             _at(escalation, "recorded_at"),
         ),
-        questions=_questions(rows),
+        questions=_questions(rows, names),
         decided=decision is not None,
         imposer=None if imposer is None else names.runners.get(str(imposer), str(imposer)),
         bounces=tuple(

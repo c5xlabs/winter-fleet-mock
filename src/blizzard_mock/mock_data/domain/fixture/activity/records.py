@@ -172,7 +172,7 @@ class ActivityRecords:
             chunk,
             placement,
             anchor,
-            usernames=cast(Mapping[str, str], context["usernames"]),
+            people={key: _person_id(key, ledger, inputs) for key in cast(Mapping[str, str], context["usernames"])},
             contents=cast(Mapping[int, str], context["contents"]),
             workspace=cast(SelfRunner, context["self"]).workspaces[project]
             if chunk.runner == SELF
@@ -192,6 +192,13 @@ def _runner_id(key: str, ledger: Mapping[tuple[str, str, str, str], LedgerEntry]
     found = inputs.identities.get(("runner", key)) or _held_id(ledger, inputs.tenant, "runner", key)
     if found is None:
         raise ValueError(f"no id for runner {key}")
+    return found
+
+
+def _person_id(key: str, ledger: Mapping[tuple[str, str, str, str], LedgerEntry], inputs: StoreInputs) -> str:
+    found = inputs.identities.get(("person", key)) or _held_id(ledger, inputs.tenant, "person", key)
+    if found is None:
+        raise ValueError(f"no id for person {key}")
     return found
 
 

@@ -19,7 +19,11 @@ def inputs(**changes: Any) -> StoreInputs:
     defaults: dict[str, Any] = {
         "tenant": "t",
         "instant": NOW,
-        "identities": {("runner", "box"): "rn_box", **{("chunk", key): f"ch_{key}" for key in "abcdefg"}},
+        "identities": {
+            ("runner", "box"): "rn_box",
+            ("person", "dana"): "usr_dana",
+            **{("chunk", key): f"ch_{key}" for key in "abcdefg"},
+        },
         "token_hashes": {("chunk", key): f"hash_{key}" for key in "abcdefg"},
         "hub_ids": {("project", "default"): "pj", ("source", "gh"): "src", ("urgency", "standard"): "ug"},
         "issue_ids": {f"i{n}": f"o/r#{n}" for n in range(1, 8)},
@@ -170,9 +174,9 @@ def test_a_stopped_or_paused_chunk_at_the_entry_node_with_no_runner_has_not_move
         "  - {key: b, work: [i2], status: paused, paused: {at: -2h, by: dana}}\n"
     )
     assert not table(rows, "transitions") and not table(rows, "lease_facts")
-    assert table(rows, "chunk_stopped") == [{"chunk_id": "ch_a", "stopped_at": NOW - HOUR, "stopped_by": "dana"}]
+    assert table(rows, "chunk_stopped") == [{"chunk_id": "ch_a", "stopped_at": NOW - HOUR, "stopped_by": "usr_dana"}]
     assert table(rows, "chunk_pause_facts") == [
-        {"chunk_id": "ch_b", "paused": True, "set_at": NOW - 2 * HOUR, "set_by": "dana"}
+        {"chunk_id": "ch_b", "paused": True, "set_at": NOW - 2 * HOUR, "set_by": "usr_dana"}
     ]
 
 
@@ -203,7 +207,7 @@ def test_questions_and_a_gate_are_written_for_the_waiting_chunk_with_the_chunks_
     [answer] = table(rows, "question_answers")
     assert (answer["answer"], answer["answered_by"], answer["answered_at"]) == (
         "Yes",
-        "dana",
+        "usr_dana",
         NOW - timedelta(minutes=1),
     )
     gate, imposed = table(rows, "decisions")

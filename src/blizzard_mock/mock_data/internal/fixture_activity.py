@@ -35,6 +35,8 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC).isoformat()
 
 
 _TOKENS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_create_tokens")
+#: The columns of a held chunk's rows that name who acted, by user id once a person acted.
+_ACTOR_COLUMNS = (("question_answers", "answered_by"), ("chunk_pause_facts", "set_by"), ("chunk_stopped", "stopped_by"))
 _ANSWER = {"question_id", "answer", "answered_by", "answered_at"}
 
 #: Each table a held chunk is read from: the column naming the chunk, and the columns read.
@@ -323,6 +325,13 @@ class StoreActivityReader:
         graph_ids = column_of("graph_id")
         sources = {str(row["source"]) for found in rows.values() for row in found.get("chunk_work_refs", ())}
         recorded = self._recorded(tenant)
+        actors = {
+            str(row[column])
+            for found in rows.values()
+            for table, column in _ACTOR_COLUMNS
+            for row in found.get(table, ())
+            if row[column] is not None
+        }
         return Names(
             nodes={
                 str(row["node_id"]): (str(row["name"]), str(row["executor"]))
@@ -337,6 +346,7 @@ class StoreActivityReader:
             sources=slugs("work_sources", "work_source_id", sources - {HUB_SOURCE}),
             runners={**recorded["runner"], **({} if self_id is None else {self_id: SELF})},
             chunks=recorded["chunk"],
+            people={str(row["id"]): str(row["username"]) for row in keyed("users", "id", actors, {"id", "username"})},
         )
 
     def mirrors(self, leases: Mapping[str, str]) -> Mapping[str, HeldMirror]:
