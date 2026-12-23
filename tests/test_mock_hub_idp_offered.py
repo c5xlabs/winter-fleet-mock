@@ -9,8 +9,17 @@ from blizzard_mock.mock_hub.config import ENV_OFFER_IDP, MockHubConfig
 _JWKS = "/api/auth/jwks.json"
 
 
-def test_off_by_default_the_jwks_route_is_absent() -> None:
-    assert TestClient(create_app()).get(_JWKS).status_code == 404
+def test_off_by_default_the_jwks_route_says_the_idp_is_disabled() -> None:
+    resp = TestClient(create_app()).get(_JWKS)
+    assert (resp.status_code, resp.headers["content-type"]) == (404, "application/problem+json")
+    assert resp.json()["type"] == "urn:blizzard:problem:idp-disabled"
+
+
+def test_an_unreachable_hub_does_not_say_the_idp_is_disabled() -> None:
+    client = TestClient(create_app())
+    client.post("/_levers/unreachable", json={})
+    resp = client.get(_JWKS)
+    assert (resp.status_code, "type" in resp.json()) == (503, False)
 
 
 def test_the_lever_serves_an_empty_key_set_until_cleared() -> None:
