@@ -3,8 +3,9 @@
 ``host_plane_absent`` (or the startup switch) answers every ``/api/fleet/host`` route a
 route-missing 404. Four more levers: ``unreachable``/``unreachable_transcripts`` answer
 503 (every route / the transcripts route alone); ``delay``/``delay_transcripts`` sleep first, scoped the same
-way. ``idp_offered`` (or its startup switch) serves ``GET /api/auth/jwks.json`` an empty key set, a route
-otherwise absent. Exempt: control-plane/liveness. ``RequestCaptureMiddleware`` records every ``/api/*`` request."""
+way. ``GET /api/auth/jwks.json`` answers an empty key set under ``idp_offered`` (or its startup switch), else the
+404 of a hub without sign-in, whose problem type alone tells a runner so. Exempt: control-plane/liveness.
+``RequestCaptureMiddleware`` records every ``/api/*`` request."""
 
 from __future__ import annotations
 
@@ -22,6 +23,14 @@ from blizzard_mock.mock_hub.domain.levers import HubLever
 
 HOST_PLANE_PREFIX = "/api/fleet/host"
 JWKS_PATH = "/api/auth/jwks.json"
+
+_IDP_DISABLED = {
+    "type": "urn:blizzard:problem:idp-disabled",
+    "title": "IdP disabled",
+    "detail": "the IdP surface is not enabled",
+    "instance": JWKS_PATH,
+    "status": 404,
+}
 
 _EXEMPT_PREFIXES = (
     "/_clock",
@@ -96,12 +105,10 @@ class HubLeverMiddleware(BaseHTTPMiddleware):
             self._levers.consume(delay)
             await asyncio.sleep(int(delay.payload.get("ms", 0)) / 1000.0)
 
-        if (
-            path == JWKS_PATH
-            and request.method == "GET"
-            and (self._idp_offered or self._levers.find(HubLever.IDP_OFFERED.value, None) is not None)
-        ):
-            return JSONResponse(status_code=200, content={"keys": []})
+        if path == JWKS_PATH and request.method == "GET":
+            if self._idp_offered or self._levers.find(HubLever.IDP_OFFERED.value, None) is not None:
+                return JSONResponse(status_code=200, content={"keys": []})
+            return JSONResponse(status_code=404, content=_IDP_DISABLED, media_type="application/problem+json")
 
         return await call_next(request)
 
