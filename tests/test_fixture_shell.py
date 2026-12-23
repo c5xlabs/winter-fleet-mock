@@ -266,6 +266,21 @@ def test_fresh_hub_takes_the_declared_order_including_the_builtin():
     assert [d for d in again.differences if d.kind == "urgency_order"] == []
 
 
+def test_an_order_may_name_the_builtin_without_declaring_it():
+    fresh = snapshot({"urgencies": [{"slug": "standard"}], "urgency_order": ["standard"]})
+    result = plan([document("urgencies: [{slug: urgent}]\nurgency_order: [urgent, standard]\n")], fresh)
+    order = [item.value for item in result.intentions if item.kind == "urgency_order"]
+    assert order == [{"urgency_order": ["urgent", "standard"]}]
+
+    set_order = snapshot(
+        {"urgencies": [{"slug": "standard"}, {"slug": "urgent"}], "urgency_order": ["standard", "urgent"]}
+    )
+    result = plan([document("urgencies: [{slug: urgent}]\nurgency_order: [urgent, standard]\n")], set_order)
+    assert [(d.kind, d.env, d.fixture) for d in result.differences] == [
+        ("urgency_order", ["standard", "urgent"], ["urgent", "standard"])
+    ]
+
+
 def test_a_set_order_that_disagrees_is_left_and_reported():
     state = snapshot(
         {"urgencies": [{"slug": "standard"}, {"slug": "urgent"}], "urgency_order": ["standard", "urgent"]},

@@ -326,7 +326,7 @@ class ShellHandler:
             elif "settings" in fixture.model_fields_set and snapshot.config.get("settings") is not None:
                 differences.append(Difference("settings", "settings", "settings", snapshot.config["settings"], None))
             for key in fixture.urgency_order or ():
-                if ("urgency", key) in keys and key not in declared_order:
+                if ("urgency", key) in known and key not in declared_order:
                     declared_order.append(key)
         if set(current_order) <= {"standard"}:
             # A fresh tenant's order holds only the built-in urgency, so the declared order wins outright.
