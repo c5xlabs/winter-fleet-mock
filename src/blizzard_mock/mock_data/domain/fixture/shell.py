@@ -310,7 +310,7 @@ class ShellHandler:
                 )
 
         current_order = cast(list[str], snapshot.config.get("urgency_order") or [])
-        planned_order = list(current_order)
+        declared_order: list[str] = []
         for document in documents:
             fixture = cast(ShellFixture, document.fixture)
             if fixture.settings is not None:
@@ -325,10 +325,21 @@ class ShellHandler:
                     differences.extend(settings_differences)
             elif "settings" in fixture.model_fields_set and snapshot.config.get("settings") is not None:
                 differences.append(Difference("settings", "settings", "settings", snapshot.config["settings"], None))
-            if fixture.urgency_order:
-                for key in fixture.urgency_order:
-                    if ("urgency", key) in keys and key not in held["urgency"] and key not in planned_order:
-                        planned_order.append(key)
+            for key in fixture.urgency_order or ():
+                if ("urgency", key) in keys and key not in declared_order:
+                    declared_order.append(key)
+        if set(current_order) <= {"standard"}:
+            # A fresh tenant's order holds only the built-in urgency, so the declared order wins outright.
+            planned_order = declared_order + [key for key in current_order if key not in declared_order]
+        else:
+            planned_order = current_order + [
+                key for key in declared_order if key not in held["urgency"] and key not in current_order
+            ]
+            held_declared = [key for key in declared_order if key in current_order]
+            if held_declared != [key for key in current_order if key in held_declared]:
+                differences.append(
+                    Difference("urgency_order", "urgency_order", "urgency_order", current_order, declared_order)
+                )
         if planned_order != current_order:
             intentions.append(Intention("urgency_order", "urgency_order", "edit", {"urgency_order": planned_order}))
         return ApplicationPlan(tuple(intentions), tuple(differences))
