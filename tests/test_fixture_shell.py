@@ -305,6 +305,18 @@ def test_a_new_urgency_declared_after_a_set_order_is_appended_quietly():
     assert result.differences == ()
 
 
+def test_a_held_urgency_the_set_order_leaves_out_is_reported():
+    state = {
+        "urgencies": [{"slug": "standard"}, {"slug": "urgent"}, {"slug": "later"}],
+        "urgency_order": ["standard", "later"],
+    }
+    result = plan([document("urgency_order: [urgent, standard, later]\n")], snapshot(state))
+    assert [item for item in result.intentions if item.kind == "urgency_order"] == []
+    assert [(d.kind, d.env, d.fixture) for d in result.differences] == [
+        ("urgency_order", ["standard", "later"], ["urgent", "standard", "later"])
+    ]
+
+
 def test_a_set_order_that_disagrees_is_left_and_reported():
     state = snapshot(
         {"urgencies": [{"slug": "standard"}, {"slug": "urgent"}], "urgency_order": ["standard", "urgent"]},

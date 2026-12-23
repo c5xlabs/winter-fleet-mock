@@ -337,7 +337,7 @@ class ShellHandler:
             ]
             # Compare with the order this apply leaves, so a difference is reported on the apply that leaves it.
             placed = [key for key in declared_order if key in planned_order]
-            if placed != [key for key in planned_order if key in placed]:
+            if placed != declared_order or placed != [key for key in planned_order if key in placed]:
                 differences.append(
                     Difference("urgency_order", "urgency_order", "urgency_order", planned_order, declared_order)
                 )
