@@ -281,6 +281,30 @@ def test_an_order_may_name_the_builtin_without_declaring_it():
     ]
 
 
+def test_a_new_urgency_declared_ahead_of_a_set_order_is_reported_on_every_plan():
+    held = [{"slug": "standard"}, {"slug": "urgent"}]
+    fixture = [document("urgencies: [{slug: critical}, {slug: urgent}]\nurgency_order: [critical, urgent, standard]\n")]
+    first = plan(fixture, snapshot({"urgencies": held, "urgency_order": ["urgent", "standard"]}))
+    order = [item.value for item in first.intentions if item.kind == "urgency_order"]
+    assert order == [{"urgency_order": ["urgent", "standard", "critical"]}]
+    expected = [("urgency_order", ["urgent", "standard", "critical"], ["critical", "urgent", "standard"])]
+    assert [(d.kind, d.env, d.fixture) for d in first.differences] == expected
+
+    applied = {"urgencies": [*held, {"slug": "critical"}], "urgency_order": ["urgent", "standard", "critical"]}
+    again = plan(fixture, snapshot(applied))
+    assert [item for item in again.intentions if item.kind == "urgency_order"] == []
+    assert [(d.kind, d.env, d.fixture) for d in again.differences] == expected
+
+
+def test_a_new_urgency_declared_after_a_set_order_is_appended_quietly():
+    fixture = [document("urgencies: [{slug: urgent}, {slug: later}]\nurgency_order: [urgent, standard, later]\n")]
+    state = {"urgencies": [{"slug": "standard"}, {"slug": "urgent"}], "urgency_order": ["urgent", "standard"]}
+    result = plan(fixture, snapshot(state))
+    order = [item.value for item in result.intentions if item.kind == "urgency_order"]
+    assert order == [{"urgency_order": ["urgent", "standard", "later"]}]
+    assert result.differences == ()
+
+
 def test_a_set_order_that_disagrees_is_left_and_reported():
     state = snapshot(
         {"urgencies": [{"slug": "standard"}, {"slug": "urgent"}], "urgency_order": ["standard", "urgent"]},

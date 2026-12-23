@@ -335,10 +335,11 @@ class ShellHandler:
             planned_order = current_order + [
                 key for key in declared_order if key not in held["urgency"] and key not in current_order
             ]
-            held_declared = [key for key in declared_order if key in current_order]
-            if held_declared != [key for key in current_order if key in held_declared]:
+            # Compare with the order this apply leaves, so a difference is reported on the apply that leaves it.
+            placed = [key for key in declared_order if key in planned_order]
+            if placed != [key for key in planned_order if key in placed]:
                 differences.append(
-                    Difference("urgency_order", "urgency_order", "urgency_order", current_order, declared_order)
+                    Difference("urgency_order", "urgency_order", "urgency_order", planned_order, declared_order)
                 )
         if planned_order != current_order:
             intentions.append(Intention("urgency_order", "urgency_order", "edit", {"urgency_order": planned_order}))
