@@ -39,6 +39,7 @@ from blizzard_mock.mock_runner.domain.models import (
     ReportExternalUsageBody,
     ReportExternalUsageMissBody,
     ResumeBody,
+    UploadMarkIconBody,
 )
 from blizzard_mock.mock_runner.domain.service import MockRunnerService
 
@@ -88,7 +89,15 @@ def drive_register(
         subscriptions=body.subscriptions,
         declining=body.declining,
         shell_checks=body.shell_checks,
+        mark=body.mark,
     )
+
+
+@drive_router.post("/upload-mark-icon")
+def drive_upload_mark_icon(
+    body: UploadMarkIconBody, service: Annotated[MockRunnerService, Depends(get_service)]
+) -> dict[str, Any]:
+    return service.upload_mark_icon(media_type=body.media_type, data=body.data, runner_id=body.runner_id)
 
 
 @drive_router.post("/peek")
