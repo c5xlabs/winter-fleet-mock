@@ -75,6 +75,7 @@ class HttpxHubGateway:
         declining: list[dict[str, Any]] | None = None,
         version: str | None = None,
         shell_checks: bool | None = None,
+        mark: Any = None,
     ) -> tuple[int, dict[str, Any]]:
         body: dict[str, Any] = {
             "name": name,
@@ -92,9 +93,21 @@ class HttpxHubGateway:
             body["subscriptions"] = subscriptions
         if declining is not None:
             body["declining"] = declining
+        if mark is not None:
+            body["mark"] = mark
         if version is not None:
             body["version"] = version
         return self._post(f"{_API}/runners", body)
+
+    def upload_mark_icon(self, runner_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        path = f"{_API}/runners/{runner_id}/mark/icon"
+        try:
+            resp = self._client.put(path, json=body, headers=self._headers)
+        except httpx.HTTPError as exc:
+            self.response_headers = {}
+            self.nonclaim_refusal = None
+            return 0, {"error": f"PUT {path} failed: {exc}"}
+        return self._result(resp)
 
     def peek(self) -> tuple[int, dict[str, Any]]:
         return self._get(f"{_API}/queue/peek")

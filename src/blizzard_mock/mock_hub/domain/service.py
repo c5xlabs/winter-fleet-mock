@@ -24,6 +24,7 @@ from blizzard_mock.levers import ILeverStore
 from blizzard_mock.mock_hub.domain import matching, shell
 from blizzard_mock.mock_hub.domain import version as own_version
 from blizzard_mock.mock_hub.domain.levers import HubLever
+from blizzard_mock.mock_hub.domain.marks import InvalidMark, Mark, icon_digest, stated_mark
 from blizzard_mock.mock_hub.domain.models import (
     DEFAULT_PROJECT_NAME,
     DEFAULT_PROJECT_SLUG,
@@ -2344,10 +2345,11 @@ class MockHubService:
         redirect_uris: Sequence[str],
         workspaces: Sequence[tuple[str, int | None, int]],
         subscriptions: Sequence[DeclaredSubscription],
+        mark: Mark | None = None,
     ) -> HostRecordResponse:
         """Record the calling host's report, replacing what it reported whole, and answer its record. A blank name,
         or one another live host of the tenant holds, keeps the held name — a report is never refused over its
-        content."""
+        content. ``mark`` is what the report states of the host's mark, as :meth:`_report_mark` takes it."""
         row = self._host(host_id)
         wanted = (name or "").strip()
         taken = any(
@@ -2364,7 +2366,38 @@ class MockHubService:
         row.redirect_uris = tuple(redirect_uris)
         row.workspaces = tuple(workspaces)
         row.subscriptions = tuple(subscriptions)
-        return self.host_record(host_id)
+        wanted_icon = self._report_mark(row, mark)
+        return self.host_record(host_id).model_copy(update={"mark_icon_wanted": wanted_icon})
+
+    def _report_mark(self, row: HostRow | RunnerRow, stated: Mark | None) -> str | None:
+        """Record what a report states of its reporter's mark; the digest of the icon to ask for, if any. ``None``
+        states nothing and a :class:`Mark` of neither member clears the held one. An invalid mark, or one naming an
+        icon the tenant does not hold, keeps it."""
+        if stated is None:
+            return None
+        try:
+            mark = stated_mark(emoji=stated.emoji, icon_digest=stated.icon_digest)
+        except InvalidMark:
+            return None
+        digest = mark.icon_digest if mark is not None else None
+        if digest is not None and not self._state.holds_mark_icon(tenant_id=row.tenant_id, digest=digest):
+            return digest
+        row.mark = mark
+        return None
+
+    def upload_runner_mark_icon(self, runner_id: str, *, media_type: str, data: str) -> None:
+        """Hold the icon and make it the runner's mark; :class:`~blizzard_mock.mock_hub.domain.marks.InvalidIcon`
+        for one a mark may not be, with nothing held."""
+        self._upload_mark_icon(self._added(runner_id), media_type=media_type, data=data)
+
+    def upload_host_mark_icon(self, host_id: str, *, media_type: str, data: str) -> None:
+        """As :meth:`upload_runner_mark_icon`, for a host."""
+        self._upload_mark_icon(self._host(host_id), media_type=media_type, data=data)
+
+    def _upload_mark_icon(self, row: HostRow | RunnerRow, *, media_type: str, data: str) -> None:
+        digest = icon_digest(media_type=media_type, data=data)
+        self._state.hold_mark_icon(tenant_id=row.tenant_id, digest=digest)
+        row.mark = Mark(icon_digest=digest)
 
     def host_record(self, host_id: str) -> HostRecordResponse:
         """The calling host's own record and the runners standing under it that are not retired."""
@@ -2511,6 +2544,7 @@ class MockHubService:
         declining: tuple[RunnerDecliningView, ...] = (),
         shell_checks: bool = False,
         version: str | None = None,
+        mark: Mark | None = None,
     ) -> RunnerRegistrationResponse:
         """Register the runner ``runner_id`` names — always the caller's own, resolved from its token. A blank or absent
         ``name`` keeps the held one. ``projects`` replaces the served declaration — ``[]`` with none — and ``None``
@@ -2518,7 +2552,8 @@ class MockHubService:
         ``subscription``; ``agents`` is stored as sent too; ``declining`` replaces the earlier report whole.
         Registration doubles as the heartbeat, so it never refuses over the declaration: an entry no project answers
         to is stored unresolved, and resolved afresh at the next registration that declares it.
-        ``version`` is never judged; only the ``version_refused`` lever refuses."""
+        ``version`` is never judged; only the ``version_refused`` lever refuses. ``mark`` is what the registration
+        states of the runner's mark, as :meth:`_report_mark` takes it."""
         tenant_id = self._added(runner_id).tenant_id
         self._refuse_version(runner_id, version)
         declared = projects if bindings is None else [b.project for b in bindings]
@@ -2555,6 +2590,7 @@ class MockHubService:
             subscription_unrostered=unrostered,
             hub_version=own_version.HUB_VERSION,
             window=own_version.WINDOW,
+            mark_icon_wanted=self._report_mark(row, mark),
         )
 
     def _refuse_version(self, runner_id: str, version: str | None) -> None:

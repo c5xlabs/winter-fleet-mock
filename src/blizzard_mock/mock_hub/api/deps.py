@@ -8,10 +8,18 @@ field-for-field including required-ness."""
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Self
 
 from fastapi import Depends, HTTPException, Request
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    ValidationError,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_validator,
+)
 
 from blizzard_mock.mock_hub.domain.capture import ICaptureStore
 from blizzard_mock.mock_hub.domain.service import (
@@ -306,6 +314,39 @@ class RunnerDecliningBody(MirroredWireBody):
     until: datetime | None = None
 
 
+class MarkReportBody(MirroredWireBody):
+    """Mirrors ``winter_fleet.wire.mark.MarkReport`` field-for-field — a reporter's mark now, both members stated as
+    ``null`` for none."""
+
+    emoji: str | None = None
+    icon_digest: str | None = None
+
+    @model_validator(mode="after")
+    def _states_a_mark_or_none(self) -> Self:
+        if self.emoji is None and self.icon_digest is None and self.model_fields_set != {"emoji", "icon_digest"}:
+            raise ValueError("a report of no mark states both members null")
+        return self
+
+
+def _mark_or_unstated(value: Any, parse: ValidatorFunctionWrapHandler) -> MarkReportBody | None:
+    try:
+        return parse(value)
+    except ValidationError:
+        return None
+
+
+#: A reported mark that never refuses the request carrying it: a value of no known shape reads as none stated.
+ToleratedMark = Annotated[MarkReportBody | None, WrapValidator(_mark_or_unstated)]
+
+
+class MarkIconUploadBody(MirroredWireBody):
+    """Mirrors ``winter_fleet.wire.mark.MarkIconUpload`` field-for-field — an icon's media type and its bytes in
+    base64."""
+
+    media_type: str
+    data: str
+
+
 class RunnerRegistrationBody(MirroredWireBody):
     """Mirrors ``winter_fleet.wire.runner.RunnerRegistrationRequest`` field-for-field. It carries
     no identity — the bearer token names the runner — only the ``name`` it declares, which a
@@ -337,6 +378,8 @@ class RunnerRegistrationBody(MirroredWireBody):
     version: str | None = None
     # The throttles saying no — ``None`` from a runner that predates the report, ``[]`` when none is.
     declining: list[RunnerDecliningBody] | None = None
+    # The runner's own mark — ``None``, or one of no known shape, keeps the mark the hub holds.
+    mark: ToleratedMark = None
 
 
 class RunnerFactBody(BaseModel):
@@ -471,6 +514,8 @@ class HostReportBody(MirroredWireBody):
         default_factory=list[RunnerSubscriptionDeclarationBody]
     )
     version: str | None = None
+    # The host's own mark, read as a runner's is.
+    mark: ToleratedMark = None
 
 
 class HostRunnerAddBody(MirroredWireBody):

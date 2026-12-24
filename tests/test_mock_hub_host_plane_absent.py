@@ -3,6 +3,7 @@ hosts would, while every other route — ``POST /api/hosts`` included — answer
 
 from __future__ import annotations
 
+import base64
 from datetime import UTC, datetime
 from typing import Any
 
@@ -21,6 +22,7 @@ _REPORT: dict[str, Any] = {
     "subscriptions": [],
 }
 _NOT_FOUND = {"detail": "Not Found"}
+_ICON = {"media_type": "image/png", "data": base64.b64encode(b"\x89PNG\r\n\x1a\n").decode()}
 
 
 def _client(config: MockHubConfig | None = None) -> FleetClient:
@@ -39,11 +41,12 @@ def _host_headers(client: FleetClient) -> dict[str, str]:
 
 
 def _host_plane(client: FleetClient, headers: dict[str, str], runner_id: str) -> list[Any]:
-    """One answer from each of the five host-plane routes."""
+    """One answer from each of the six host-plane routes."""
     return [
         client.post("/api/fleet/host", json=_REPORT, headers=headers),
         client.get("/api/fleet/host", headers=headers),
         client.post("/api/fleet/host/events", json={"facts": []}, headers=headers),
+        client.put("/api/fleet/host/mark/icon", json=_ICON, headers=headers),
         client.post("/api/fleet/host/runners", json={"name": "r-new"}, headers=headers),
         client.post(f"/api/fleet/host/runners/{runner_id}/retire", json={}, headers=headers),
     ]
@@ -59,7 +62,7 @@ def test_switch_off_the_host_plane_answers(client: FleetClient) -> None:
     headers = _host_headers(client)
     runner_id = _a_hosted_runner(client, headers)
 
-    assert [r.status_code for r in _host_plane(client, headers, runner_id)] == [200, 200, 200, 201, 200]
+    assert [r.status_code for r in _host_plane(client, headers, runner_id)] == [200, 200, 200, 204, 201, 200]
 
 
 def test_switch_on_every_host_route_is_a_missing_route_and_the_rest_answer(client: FleetClient) -> None:
@@ -84,7 +87,7 @@ def test_clearing_the_lever_restores_the_host_plane(client: FleetClient) -> None
     assert client.get("/api/fleet/host", headers=headers).status_code == 404
     client.delete("/_levers/host_plane_absent")
 
-    assert [r.status_code for r in _host_plane(client, headers, runner_id)] == [200, 200, 200, 201, 200]
+    assert [r.status_code for r in _host_plane(client, headers, runner_id)] == [200, 200, 200, 204, 201, 200]
 
 
 def test_the_startup_switch_holds_the_host_plane_absent_past_a_lever_reset() -> None:

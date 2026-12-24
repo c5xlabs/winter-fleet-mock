@@ -44,6 +44,8 @@ class InMemoryHubState:
         self._host_tokens: dict[str, str] = {}
         #: Revoked or rotated-away host token -> the host it was issued to.
         self._revoked_host_tokens: dict[str, str] = {}
+        #: ``(tenant_id, digest)`` of every uploaded icon. The bytes are dropped: the mock serves no icon back.
+        self._mark_icons: set[tuple[str, str]] = set()
         self._reported: dict[str, ReportedRunnerFacts] = {}
         self._questions: dict[str, QuestionState] = {}
         self._system_artifacts: dict[str, str] = {}
@@ -176,6 +178,12 @@ class InMemoryHubState:
         if token is not None:
             self._host_tokens[token] = host_id
 
+    def hold_mark_icon(self, *, tenant_id: str, digest: str) -> None:
+        self._mark_icons.add((tenant_id, digest))
+
+    def holds_mark_icon(self, *, tenant_id: str, digest: str) -> bool:
+        return (tenant_id, digest) in self._mark_icons
+
     def put_question(self, question: QuestionState) -> None:
         self._questions[question.question_id] = question
 
@@ -210,6 +218,7 @@ class InMemoryHubState:
         self._hosts.clear()
         self._host_tokens.clear()
         self._revoked_host_tokens.clear()
+        self._mark_icons.clear()
         self._questions.clear()
         self._system_artifacts.clear()
         self._scopes.clear()

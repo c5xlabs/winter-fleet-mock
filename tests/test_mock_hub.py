@@ -5675,7 +5675,7 @@ def test_registration_takes_the_runner_from_its_token_and_records_its_name(clien
         }
     ]
     unbound = {"bindings": None, "subscription": None, "subscription_unrostered": False}
-    unbound |= {"hub_version": "0.2.0", "window": {"floor": "0.2", "ceiling": "0.2"}}
+    unbound |= {"hub_version": "0.2.0", "window": {"floor": "0.2", "ceiling": "0.2"}, "mark_icon_wanted": None}
     assert first.json() == {
         "runner_id": added["runner_id"],
         "runner_name": "r-claude",

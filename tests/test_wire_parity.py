@@ -525,6 +525,8 @@ _MIRRORED_BODIES: dict[str, tuple[str, frozenset[str]]] = {
     "HostReportBody": ("HostReportRequest", frozenset()),
     "HostRunnerAddBody": ("HostRunnerAddRequest", frozenset()),
     "HostWorkspaceBody": ("HostWorkspace", frozenset()),
+    "MarkIconUploadBody": ("MarkIconUpload", frozenset()),
+    "MarkReportBody": ("MarkReport", frozenset()),
     "IncompleteBindingReleaseBody": ("IncompleteBindingReleaseRequest", frozenset()),
     "QueuePeekBody": ("QueuePeekRequest", frozenset()),
     "RunnerAddBody": ("RunnerAddRequest", frozenset()),
