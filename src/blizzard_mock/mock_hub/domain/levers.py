@@ -90,7 +90,9 @@ CATALOG: dict[str, str] = {
     HubLever.HOST_PLANE_ABSENT.value: (
         "every /api/fleet/host route 404s as a missing route — a hub from before hosts (sticky)"
     ),
-    HubLever.IDP_OFFERED.value: 'GET /api/auth/jwks.json answers 200 {"keys": []}; absent (404) while unarmed (sticky)',
+    HubLever.IDP_OFFERED.value: (
+        'GET /api/auth/jwks.json answers 200 {"keys": []}; an idp-disabled 404 while unarmed (sticky)'
+    ),
     HubLever.FLEET_FLAGS.value: "GET /api/fleet/identity answers payload as its fleet_flags map (sticky, global)",
     HubLever.ARTIFACT_REFUSAL.value: (
         "POST /api/fleet/chunks/{id}/artifact-check answers payload.refusal as its refusal (sticky)"
