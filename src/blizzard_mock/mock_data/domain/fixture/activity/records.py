@@ -10,6 +10,7 @@ from ...ids import CHUNK_PREFIX, EVENT_PREFIX
 from ..application import Intention
 from ..models import Chunk
 from ..persistence import EntropyNeed, ForgePull, LedgerEntry, StoreBatch, StoreInputs
+from ..shell_records import held_people, person_id
 from .delivery import PlannedPull, PullFacts
 from .handler import WorkRef
 from .rows import Placement, compose_chunk_rows
@@ -86,6 +87,7 @@ class ActivityRecords:
         ids = {item.key: self._id(item, inputs) for item, _ in work}
         # A held chunk the apply leaves as it is is named by the id it holds, recorded or not.
         named = {**_held_chunks(intentions), **ids}
+        held = held_people(intentions)
         rows: list[FactRow] = []
         entries: list[LedgerEntry] = []
         for item, previous in work:
@@ -104,7 +106,7 @@ class ActivityRecords:
             if item.action not in _ROWS:
                 continue
             anchor = datetime.fromisoformat(previous.created_at) if previous else inputs.instant
-            rows += self._rows(item, named, ledger, inputs, anchor)
+            rows += self._rows(item, named, held, ledger, inputs, anchor)
         for item, previous in _work(intentions, inputs.tenant, ledger, EVENT):
             event_id = str(item.context.get("id") or inputs.identities[(EVENT, item.key)])
             created = previous.created_at if previous else timestamp
@@ -127,6 +129,7 @@ class ActivityRecords:
         self,
         item: Intention,
         ids: Mapping[str, str],
+        held: Mapping[str, str],
         ledger: Mapping[tuple[str, str, str, str], LedgerEntry],
         inputs: StoreInputs,
         anchor: datetime,
@@ -172,7 +175,7 @@ class ActivityRecords:
             chunk,
             placement,
             anchor,
-            people={key: _person_id(key, ledger, inputs) for key in cast(Mapping[str, str], context["usernames"])},
+            people={key: person_id(key, held, ledger, inputs) for key in cast(Mapping[str, str], context["usernames"])},
             contents=cast(Mapping[int, str], context["contents"]),
             workspace=cast(SelfRunner, context["self"]).workspaces[project]
             if chunk.runner == SELF
@@ -192,13 +195,6 @@ def _runner_id(key: str, ledger: Mapping[tuple[str, str, str, str], LedgerEntry]
     found = inputs.identities.get(("runner", key)) or _held_id(ledger, inputs.tenant, "runner", key)
     if found is None:
         raise ValueError(f"no id for runner {key}")
-    return found
-
-
-def _person_id(key: str, ledger: Mapping[tuple[str, str, str, str], LedgerEntry], inputs: StoreInputs) -> str:
-    found = inputs.identities.get(("person", key)) or _held_id(ledger, inputs.tenant, "person", key)
-    if found is None:
-        raise ValueError(f"no id for person {key}")
     return found
 
 

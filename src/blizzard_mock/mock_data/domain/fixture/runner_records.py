@@ -21,6 +21,7 @@ from .application import Intention
 from .models import Brake, Host, Runner, Subscription, UsageMiss, UsageSample
 from .persistence import EntropyNeed, LedgerEntry, StoreBatch, StoreInputs
 from .runners import BRAKES, DEFAULT_OFFLINE_LAST_SEEN, declining_entries, window_entries
+from .shell_records import held_people, person_id
 from .time import resolve_fixture_instant
 
 #: Who a seeded host or runner, and a brake that names no person, is recorded as set by.
@@ -281,6 +282,7 @@ class RunnersRecords:
             (item.kind, item.key): str(item.context.get("id") or inputs.identities[(item.kind, item.key)])
             for item, _ in work
         }
+        held = held_people(intentions)
         rows: list[FactRow] = []
         entries: list[LedgerEntry] = []
         for item, previous in work:
@@ -317,7 +319,7 @@ class RunnersRecords:
                 host_id=None if host_id is None else str(host_id),
                 project_ids=project_ids,
                 usernames=cast(Mapping[str, str], item.context.get("usernames", {})),
-                people=_people(record, ledger, inputs),
+                people=_people(record, held, ledger, inputs),
             )
         return StoreBatch(rows, entries)
 
@@ -327,7 +329,10 @@ _BY_PERSON = ("fleet_paused", "retired")
 
 
 def _people(
-    runner: Runner, ledger: Mapping[tuple[str, str, str, str], LedgerEntry], inputs: StoreInputs
+    runner: Runner,
+    held: Mapping[str, str],
+    ledger: Mapping[tuple[str, str, str, str], LedgerEntry],
+    inputs: StoreInputs,
 ) -> dict[str, str]:
     """The user id of the person each of the runner's person-recorded brakes names, by brake."""
     people: dict[str, str] = {}
@@ -335,11 +340,7 @@ def _people(
         brake = cast(Brake | None, getattr(runner, name))
         if brake is None or brake.by is None:
             continue
-        entry = ledger.get((inputs.tenant, "person", brake.by, "hub"))
-        found = inputs.identities.get(("person", brake.by)) or (None if entry is None else entry.minted_id)
-        if found is None:
-            raise ValueError(f"no id for person {brake.by}")
-        people[name] = found
+        people[name] = person_id(brake.by, held, ledger, inputs)
     return people
 
 
