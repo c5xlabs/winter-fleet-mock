@@ -85,8 +85,7 @@ URGENCY_LIFECYCLE_FACTS_TABLE = "urgency_lifecycle_facts"
 #: The hub's change history: one row per write of a configuration record, naming it by kind and key.
 CONFIG_CHANGES_TABLE = "config_changes"
 
-#: A tenant's roles and the verbs each carries, written when the tenant is founded; and the grants of a role to a
-#: person, written beside each membership — across the tenant when ``project_id`` is null.
+#: A tenant's roles and their verbs, written at its founding, and the grants written beside each membership.
 ROLES_TABLE = "roles"
 ROLE_VERBS_TABLE = "role_verbs"
 GRANT_FACTS_TABLE = "grant_facts"

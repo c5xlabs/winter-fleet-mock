@@ -170,6 +170,10 @@ def test_people_retry_preserves_identity(tmp_path: Path, monkeypatch: pytest.Mon
                                 email TEXT, created_at DATETIME NOT NULL);
             CREATE TABLE membership_facts (id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL,
                 user_id TEXT NOT NULL, role TEXT, set_at DATETIME NOT NULL, set_by TEXT NOT NULL);
+            CREATE TABLE roles (role_id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT NOT NULL, builtin TEXT);
+            INSERT INTO roles VALUES ('rol_guest', 'tenant', 'guest', 'guest'), ('rol_admin', 'tenant', 'admin', 'admin');
+            CREATE TABLE grant_facts (id INTEGER PRIMARY KEY, tenant_id TEXT NOT NULL, holder_kind TEXT NOT NULL,
+                holder_id TEXT NOT NULL, project_id TEXT, role_id TEXT, set_at DATETIME NOT NULL, set_by TEXT NOT NULL);
         """)
     fixture = tmp_path / "shell.yaml"
     fixture.write_text("""fixture: 1
@@ -177,6 +181,12 @@ kind: shell
 name: test
 people: [{key: alice, username: alice, display_name: Alice, email: alice@example.com, role: admin}]
 """)
+
+    def grants() -> list[tuple[object, ...]]:
+        with sqlite3.connect(db) as conn:
+            return conn.execute(
+                "SELECT tenant_id, holder_kind, holder_id, project_id, role_id, set_by FROM grant_facts ORDER BY id"
+            ).fetchall()
 
     def resolve(*_args: object) -> FixtureEnvironment:
         return _env(tmp_path)
@@ -229,6 +239,7 @@ people: [{key: alice, username: alice, display_name: Alice, email: alice@example
         assert app.read_ledger(tmp_path, "tenant")[("tenant", "person", "alice", "hub")] == pending
         with sqlite3.connect(db) as conn:
             assert conn.execute("SELECT count(*) FROM membership_facts").fetchone() == (0,)
+        assert grants() == []
         return
     app.apply_fixtures([fixture], "test", tmp_path, collaborators=collaborators)
     assert disposed == [True, True]
@@ -238,11 +249,14 @@ people: [{key: alice, username: alice, display_name: Alice, email: alice@example
         assert facts == ([(pending.minted_id, None, "operator")] if boundary == "revoked" else []) + [
             (pending.minted_id, "admin", "operator")
         ]
+    assert grants() == [("tenant", "user", pending.minted_id, None, "rol_admin", "operator")]
     assert app.read_ledger(tmp_path, "tenant")[("tenant", "person", "alice", "hub")].state == "done"
     app.apply_fixtures([fixture], "test", tmp_path, collaborators=collaborators)
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT count(*) FROM membership_facts").fetchone() == (2 if boundary == "revoked" else 1,)
+    assert len(grants()) == 1
     with sqlite3.connect(db) as conn:
+        conn.execute("DELETE FROM grant_facts")
         conn.execute("DELETE FROM membership_facts")
         conn.execute("DELETE FROM users")
     app.apply_fixtures([fixture], "test", tmp_path, collaborators=collaborators)
@@ -251,6 +265,7 @@ people: [{key: alice, username: alice, display_name: Alice, email: alice@example
     assert replacement.minted_id != pending.minted_id
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT id FROM users").fetchall() == [(replacement.minted_id,)]
+    assert grants() == [("tenant", "user", replacement.minted_id, None, "rol_admin", "operator")]
 
 
 def test_invitation_relative_times_remain_fixed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
