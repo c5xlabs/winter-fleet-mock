@@ -199,7 +199,7 @@ def hub_reset_boundary(global_tables: frozenset[str]) -> ResetBoundary:
         kept_tables=global_tables
         | {TENANTS_TABLE, WORK_ITEM_SEQUENCE_TABLE, TENANT_SETTINGS_TABLE, ROLES_TABLE, ROLE_VERBS_TABLE},
         kept_rows={
-            # The grant beside each kept membership; a project grant goes with the projects a reset removes.
+            # Each tenant-wide grant stays beside its membership; every project grant goes, the default project's too.
             GRANT_FACTS_TABLE: (KeepRule(equals={PROJECT_COLUMN: None}),),
             PROJECTS_TABLE: (KeepRule(equals={"slug": DEFAULT_PROJECT_SLUG}),),
             URGENCIES_TABLE: (KeepRule(references=(default_urgency,)),),

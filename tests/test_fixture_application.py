@@ -114,6 +114,7 @@ def test_garden_preflight_resolves_adopted_person_for_held_closure(tmp_path: Pat
                         "closed_at": instant,
                     }
                 ],
+                "roles": [{"role_id": "rol_admin", "builtin": "admin"}],
             }
             return {key: data[key] for key in columns}
 

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from dataclasses import field as default
 from datetime import UTC, datetime
 from typing import Protocol, cast
 
@@ -29,6 +30,14 @@ class ShellSnapshot:
     store_times: Mapping[tuple[str, str], str] | None = None
     pending_ids: Mapping[tuple[str, str], str] | None = None
     instant: datetime = datetime(1970, 1, 1, tzinfo=UTC)
+    #: The tenant's built-in role ids by name; empty on a hub from before roles.
+    role_ids: Mapping[str, str] = default(default_factory=dict[str, str])
+
+
+def _role(snapshot: ShellSnapshot, value: Mapping[str, object]) -> dict[str, str]:
+    """The ``role_id`` of the built-in role ``value`` declares, for the rows written beside it; none before roles."""
+    role_id = snapshot.role_ids.get(str(value["role"]))
+    return {} if role_id is None else {"role_id": role_id}
 
 
 class ShellReader(Protocol):
@@ -214,7 +223,7 @@ class ShellHandler:
                 value = _declared(person)
                 value["email"] = email
                 if held_user is None:
-                    intentions.append(Intention("person", person.key, "create", value))
+                    intentions.append(Intention("person", person.key, "create", value, _role(snapshot, value)))
                     continue
                 identity = str(held_user["id"])
                 changes = [
@@ -235,7 +244,11 @@ class ShellHandler:
                 )
                 intentions.append(
                     Intention(
-                        "person", person.key, action, value, {"id": identity, "membership_missing": membership is None}
+                        "person",
+                        person.key,
+                        action,
+                        value,
+                        {"id": identity, "membership_missing": membership is None, **_role(snapshot, value)},
                     )
                 )
             for invitation in fixture.invitations:
@@ -252,7 +265,7 @@ class ShellHandler:
                 identity = ids.get(("invitation", invitation.key))
                 held_invitation = invitations.get(identity or "")
                 if held_invitation is None:
-                    intentions.append(Intention("invitation", invitation.key, "create", value))
+                    intentions.append(Intention("invitation", invitation.key, "create", value, _role(snapshot, value)))
                 else:
                     changes = [
                         Difference("invitation", invitation.key, field, held_invitation.get(field), value[field])

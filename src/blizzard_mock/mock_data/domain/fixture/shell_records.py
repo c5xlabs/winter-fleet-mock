@@ -49,6 +49,12 @@ def person_id(
     return found
 
 
+def _grant(tenant: str, user_id: str, role_id: str, at: datetime) -> FactRow:
+    """The grant of ``role_id`` across ``tenant`` a hub writes beside a membership."""
+    values = {"tenant_id": tenant, "holder_kind": "user", "holder_id": user_id, "project_id": None}
+    return FactRow("grant_facts", {**values, "role_id": role_id, "set_at": at, "set_by": "operator"})
+
+
 class ShellRecords:
     kinds = frozenset({"person", "invitation"})
 
@@ -125,6 +131,9 @@ class ShellRecords:
                             },
                         )
                     )
+                    role_id = item.context.get("role_id")
+                    if role_id is not None:
+                        rows.append(_grant(inputs.tenant, identity, str(role_id), instant))
             elif item.action == "create":
                 anchor = datetime.fromisoformat(previous.created_at) if previous else instant
                 rows.append(
@@ -139,6 +148,7 @@ class ShellRecords:
                             "created_by": "operator",
                             "created_at": resolve_fixture_instant(str(item.value["at"]), anchor),
                             "expires_at": resolve_fixture_instant(str(item.value["expires"]), anchor),
+                            **({"role_id": item.context["role_id"]} if "role_id" in item.context else {}),
                         },
                     )
                 )
