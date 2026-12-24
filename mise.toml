@@ -26,6 +26,10 @@ run = "uv run pyright"
 description = "Process-reference prose lint"
 run = "vale --output=line ."
 
+[tasks."check:build"]
+description = "Quick static checks to pass before verification, with the command that fixes each failure"
+run = "./scripts/check-build.sh"
+
 [tasks.gate]
 description = "Local reproduction of gate.yml's checks"
 run = "./scripts/ci-gate.sh"

@@ -14,6 +14,8 @@ owed, are in `blizzard-context:/verification/blizzard.md`; the command methods h
 
 Run `uv sync` (`mise run install`) first. `mise run format` applies the formatting. `mise run gate`
 (`./scripts/ci-gate.sh`) runs them all, leaving out the tests that need a Winter Fleet checkout.
+`mise run check:build` (`./scripts/check-build.sh`) runs all but the tests, and prints the command that fixes each
+failure.
 
 The toolchain is uv, ruff, pyright and pytest, per `blizzard-context:/standards/python.md` (`bzh:python-toolchain`).
 Pyright runs strict over every Python file in the repo, and `# type: ignore` is rejected (`bzh:strict-types`).
