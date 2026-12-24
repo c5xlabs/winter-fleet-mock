@@ -28,7 +28,8 @@ Row = Mapping[str, object]
 @dataclass(frozen=True)
 class RunnersSnapshot:
     """What the env holds for the runners kind: hub-ledger rows by ``(kind, key)``, the tenant's store rows with only
-    each key's newest pause, lifecycle, and host-lifecycle fact, project ids by slug, and usernames by person key."""
+    each key's newest pause, lifecycle, and host-lifecycle fact, project ids by slug, usernames by person key, and every
+    user's username by user id."""
 
     instant: datetime
     cutoff: timedelta
@@ -45,6 +46,7 @@ class RunnersSnapshot:
     host_misses: Sequence[Row] = ()
     projects: Mapping[str, str] = field(default_factory=dict[str, str])
     people: Mapping[str, str] = field(default_factory=dict[str, str])
+    user_names: Mapping[str, str] = field(default_factory=dict[str, str])
 
 
 class RunnersReader(Protocol):
@@ -226,10 +228,13 @@ def _brake_view(brake: Brake | None, anchor: datetime, username: str | None) -> 
     return view
 
 
-def _held_brake(row: Row | None, flag: str) -> dict[str, object] | None:
+def _held_brake(row: Row | None, flag: str, user_names: Mapping[str, str]) -> dict[str, object] | None:
+    """A held brake as compared, naming who set it as the hub shows them: a user id by its username, any other value as
+    written."""
     if row is None or not row[flag]:
         return None
-    return {"at": _held_time(row["set_at"]), "by": row["set_by"], "reason": row.get("reason")}
+    by = row["set_by"]
+    return {"at": _held_time(row["set_at"]), "by": user_names.get(str(by), by), "reason": row.get("reason")}
 
 
 def _json_list(value: object) -> list[object]:
@@ -381,9 +386,9 @@ class _Index:
                 }
                 for item in declining
             ],
-            "fleet_paused": _held_brake(self.facts.get(("fleet_paused", identity)), "paused"),
-            "local_paused": _held_brake(self.facts.get(("local_paused", identity)), "paused"),
-            "retired": _held_brake(self.facts.get(("retired", identity)), "retired"),
+            "fleet_paused": _held_brake(self.facts.get(("fleet_paused", identity)), "paused", self.snapshot.user_names),
+            "local_paused": _held_brake(self.facts.get(("local_paused", identity)), "paused", self.snapshot.user_names),
+            "retired": _held_brake(self.facts.get(("retired", identity)), "retired", self.snapshot.user_names),
             "host": None if row["host_id"] is None else host_keys.get(str(row["host_id"]), row["host_id"]),
             "subscription": row["subscription"],
             "bindings": [{"project": item.get("project"), "workspace": item.get("workspace_id")} for item in bindings],

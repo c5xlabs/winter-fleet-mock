@@ -209,7 +209,11 @@ def test_each_self_refusal_names_its_file_and_line(
 
 def test_a_gate_self_imposes_is_written_under_the_runners_id() -> None:
     planned = plan(chunks("status: waiting_on_human, node: build, runner: self, decision: {imposed_by: self}"))
-    state = replace(inputs(), token_hashes={("chunk", "c1"): "h"}, identities={("chunk", "c1"): "ch_c1"})
+    state = replace(
+        inputs(),
+        token_hashes={("chunk", "c1"): "h"},
+        identities={("chunk", "c1"): "ch_c1", ("person", "dana"): "usr_dana"},
+    )
     hub = ActivityRecords().compose(planned.intentions, {}, state)
     [decision] = [row.values for row in hub.rows if row.table == "decisions"]
     assert decision["imposed_by_runner_id"] == RUNNER
@@ -287,7 +291,11 @@ def test_a_lease_is_at_the_newest_runner_visit_and_an_open_ask_keeps_the_hubs_qu
         "questions: [{text: 'Done?', answer: {text: Shipped, by: dana, at: -10m}}, {text: 'Which?'}]"
     )
     planned = plan(chunks(body))
-    state = replace(inputs(), token_hashes={("chunk", "c1"): "h"}, identities={("chunk", "c1"): "ch_c1"})
+    state = replace(
+        inputs(),
+        token_hashes={("chunk", "c1"): "h"},
+        identities={("chunk", "c1"): "ch_c1", ("person", "dana"): "usr_dana"},
+    )
     hub = ActivityRecords().compose(planned.intentions, {}, state)
     batch = compose_mirrors(
         planned.intentions,
@@ -312,7 +320,11 @@ def test_a_lease_is_at_the_newest_runner_visit_and_an_open_ask_keeps_the_hubs_qu
 )
 def test_a_bounced_chunks_lease_is_at_the_epoch_the_hub_holds_it_at(body: str) -> None:
     planned = plan(chunks(body))
-    state = replace(inputs(), token_hashes={("chunk", "c1"): "h"}, identities={("chunk", "c1"): "ch_c1"})
+    state = replace(
+        inputs(),
+        token_hashes={("chunk", "c1"): "h"},
+        identities={("chunk", "c1"): "ch_c1", ("person", "dana"): "usr_dana"},
+    )
     hub = ActivityRecords().compose(planned.intentions, {}, state)
     [lease] = of(mirrors(planned), "leases")
     assert lease["epoch"] == max(cast(int, row.values["epoch"]) for row in hub.rows if row.table == "lease_facts")
@@ -628,7 +640,11 @@ def test_an_apply_brakes_before_any_other_effect_and_writes_every_mirror_in_one_
     engine = runner_store(target.runner_runtime / "data" / "host.db")
     effects: list[str] = []
     opened = open_write_self_runner(target)
-    hub_ids = {**inputs().hub_ids, ("credential", "legacy"): "cr", ("forge", "mock"): "fg"}
+    hub_ids = {
+        **inputs().hub_ids,
+        ("credential", "legacy"): "cr",
+        ("forge", "mock"): "fg",
+    }
 
     class HubStore:
         def write(self, rows: Sequence[FactRow]) -> None:
@@ -651,6 +667,9 @@ def test_an_apply_brakes_before_any_other_effect_and_writes_every_mirror_in_one_
         ledger={
             ("", "issue", key, "forge"): LedgerEntry("", "issue", key, "forge", found, None, "done", CREATED)
             for key, found in issues.items()
+        }
+        | {
+            ("t", "person", "dana", "hub"): LedgerEntry("t", "person", "dana", "hub", "usr_dana", None, "done", CREATED)
         },
         selection=TenantSelection(None, "t", "first"),
     )

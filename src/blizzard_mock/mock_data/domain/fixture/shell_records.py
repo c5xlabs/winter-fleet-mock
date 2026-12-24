@@ -24,6 +24,31 @@ def _work(
         yield item, previous
 
 
+def held_people(intentions: Sequence[Intention]) -> dict[str, str]:
+    """The user id the env already holds for each planned person, by key — set even for a person the ledger has lost,
+    as after an env reset, which the apply adopts."""
+    return {
+        item.key: str(item.context["id"]) for item in intentions if item.kind == "person" and item.context.get("id")
+    }
+
+
+def person_id(
+    key: str,
+    held: Mapping[str, str],
+    ledger: Mapping[tuple[str, str, str, str], LedgerEntry],
+    inputs: StoreInputs,
+) -> str:
+    """The user id of the person ``key`` as this batch records it: the held user (see :func:`held_people`), the id the
+    ledger holds, or the id minted for a person the batch creates."""
+    if key in held:
+        return held[key]
+    entry = ledger.get((inputs.tenant, "person", key, "hub"))
+    found = inputs.identities.get(("person", key)) or (None if entry is None else entry.minted_id)
+    if found is None:
+        raise ValueError(f"no id for person {key}")
+    return found
+
+
 class ShellRecords:
     kinds = frozenset({"person", "invitation"})
 

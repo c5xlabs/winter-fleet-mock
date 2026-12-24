@@ -20,7 +20,9 @@ def registration(rows: list[FactRow]) -> dict[str, object]:
     return dict(next(row for row in rows if row.table == "runner_registrations").values)
 
 
-def compose(record: Runner) -> list[FactRow]:
+def compose(
+    record: Runner, usernames: dict[str, str] | None = None, people: dict[str, str] | None = None
+) -> list[FactRow]:
     return compose_runner(
         record,
         "rn_1",
@@ -28,7 +30,8 @@ def compose(record: Runner) -> list[FactRow]:
         NOW,
         host_id=None,
         project_ids={"default": "proj_1", "billing": "proj_2"},
-        usernames={},
+        usernames=usernames or {},
+        people=people or {},
     )
 
 
@@ -195,3 +198,18 @@ def test_a_pending_reservation_keeps_its_id_and_anchors_relative_times() -> None
     batch = records.compose(intentions, ledger, StoreInputs("ten", NOW, {}, {("runner", "r"): "hash"}, {}))
     assert batch.entries[0] == pending
     assert registration(list(batch.rows))["last_seen_at"] == earlier
+
+
+def test_a_fleet_brake_and_a_retirement_record_the_persons_user_id_and_a_local_brake_their_username() -> None:
+    by = {"at": "-1h", "by": "dana"}
+    rows = compose(
+        runner(presence="online", fleet_paused=by, local_paused=by, retired=by),
+        usernames={"fleet_paused": "dana", "local_paused": "dana", "retired": "dana"},
+        people={"fleet_paused": "usr_dana", "retired": "usr_dana"},
+    )
+    brakes = {item.table: item.values["set_by"] for item in rows if item.table != "runner_registrations"}
+    assert brakes == {
+        "runner_pause_facts": "usr_dana",
+        "runner_local_pause_facts": "dana",
+        "runner_lifecycle_facts": "usr_dana",
+    }

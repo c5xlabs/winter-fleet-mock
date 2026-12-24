@@ -21,6 +21,7 @@ from .application import Intention
 from .models import Brake, Host, Runner, Subscription, UsageMiss, UsageSample
 from .persistence import EntropyNeed, LedgerEntry, StoreBatch, StoreInputs
 from .runners import BRAKES, DEFAULT_OFFLINE_LAST_SEEN, declining_entries, window_entries
+from .shell_records import held_people, person_id
 from .time import resolve_fixture_instant
 
 #: Who a seeded host or runner, and a brake that names no person, is recorded as set by.
@@ -135,8 +136,11 @@ def compose_runner(
     host_id: str | None,
     project_ids: Mapping[str, str],
     usernames: Mapping[str, str],
+    people: Mapping[str, str],
 ) -> list[FactRow]:
-    """A runner's ``runner_registrations`` row, its brakes, and its own usage samples and misses."""
+    """A runner's ``runner_registrations`` row, its brakes, and its own usage samples and misses. A fleet brake and a
+    retirement record the user id in ``people``, as the hub records a person; the local brake records the username in
+    ``usernames``, as the runner sends it."""
     seen = _seen(runner, anchor)
     registered = seen is not None
     hosted = runner.host is not None
@@ -199,7 +203,7 @@ def compose_runner(
                 runner_id=identity,
                 local=False,
                 set_at=resolve_fixture_instant(runner.fleet_paused.at, anchor),
-                set_by=usernames.get("fleet_paused", OPERATOR),
+                set_by=people.get("fleet_paused", OPERATOR),
             )
         )
     if runner.local_paused is not None:
@@ -220,7 +224,7 @@ def compose_runner(
                     "runner_id": identity,
                     "retired": True,
                     "set_at": resolve_fixture_instant(runner.retired.at, anchor),
-                    "set_by": usernames.get("retired", OPERATOR),
+                    "set_by": people.get("retired", OPERATOR),
                 },
             )
         )
@@ -278,6 +282,7 @@ class RunnersRecords:
             (item.kind, item.key): str(item.context.get("id") or inputs.identities[(item.kind, item.key)])
             for item, _ in work
         }
+        held = held_people(intentions)
         rows: list[FactRow] = []
         entries: list[LedgerEntry] = []
         for item, previous in work:
@@ -314,8 +319,29 @@ class RunnersRecords:
                 host_id=None if host_id is None else str(host_id),
                 project_ids=project_ids,
                 usernames=cast(Mapping[str, str], item.context.get("usernames", {})),
+                people=_people(record, held, ledger, inputs),
             )
         return StoreBatch(rows, entries)
+
+
+#: The brakes the hub records by the acting person's user id; the local brake keeps what the runner sends.
+_BY_PERSON = ("fleet_paused", "retired")
+
+
+def _people(
+    runner: Runner,
+    held: Mapping[str, str],
+    ledger: Mapping[tuple[str, str, str, str], LedgerEntry],
+    inputs: StoreInputs,
+) -> dict[str, str]:
+    """The user id of the person each of the runner's person-recorded brakes names, by brake."""
+    people: dict[str, str] = {}
+    for name in _BY_PERSON:
+        brake = cast(Brake | None, getattr(runner, name))
+        if brake is None or brake.by is None:
+            continue
+        people[name] = person_id(brake.by, held, ledger, inputs)
+    return people
 
 
 def drift_shapes(instant: datetime, tenant: str) -> list[FactRow]:
@@ -346,6 +372,6 @@ def drift_shapes(instant: datetime, tenant: str) -> list[FactRow]:
     )
     rows = [
         *compose_host(host, "", "", instant),
-        *compose_runner(runner, "", "", instant, host_id=None, project_ids={}, usernames={}),
+        *compose_runner(runner, "", "", instant, host_id=None, project_ids={}, usernames={}, people={}),
     ]
     return [FactRow(row.table, {**row.values, "tenant_id": tenant}) for row in rows]

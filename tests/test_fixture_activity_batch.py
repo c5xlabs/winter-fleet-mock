@@ -56,7 +56,11 @@ def test_each_table_takes_one_multi_row_insert_per_parameter_batch(tmp_path: Pat
     chunks = "\n".join(KINDS[n % len(KINDS)].format(n=n) for n in range(count)) + "\n"
     keys = [f"c{n}" for n in range(count)]
     state = inputs(
-        identities={("runner", "box"): "rn_box", **{("chunk", key): f"ch_{key}" for key in keys}},
+        identities={
+            ("runner", "box"): "rn_box",
+            ("person", "dana"): "usr_dana",
+            **{("chunk", key): f"ch_{key}" for key in keys},
+        },
         token_hashes={("chunk", key): f"hash_{key}" for key in keys},
         issue_ids={f"i{n}": f"o/r#{n}" for n in range(count)},
     )
@@ -86,7 +90,11 @@ def test_delivery_rows_take_one_multi_row_insert_per_table_per_parameter_batch(t
     result = plan(fixture(chunks), delivery_reader(issues={f"i{n}": f"o/r#{n}" for n in range(count)}))
     written = write_pulls(result.intentions, lambda: Forge())
     state = inputs(
-        identities={("runner", "box"): "rn_box", **{("chunk", key): f"ch_{key}" for key in keys}},
+        identities={
+            ("runner", "box"): "rn_box",
+            ("person", "dana"): "usr_dana",
+            **{("chunk", key): f"ch_{key}" for key in keys},
+        },
         token_hashes={("chunk", key): f"hash_{key}" for key in keys},
         issue_ids={f"i{n}": f"o/r#{n}" for n in range(count)},
         pulls=written,
