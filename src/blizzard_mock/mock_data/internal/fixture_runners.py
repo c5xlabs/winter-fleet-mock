@@ -100,4 +100,5 @@ class StoreRunnersReader:
             host_misses=rows["host_external_usage_misses"],
             projects=projects,
             people=people,
+            user_names=usernames,
         )

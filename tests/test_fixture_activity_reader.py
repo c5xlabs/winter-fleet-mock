@@ -97,6 +97,7 @@ def written(tmp_path: Path) -> tuple[StoreActivityReader, dict[str, str]]:
         )
     _insert(engine, "projects", project_id="pj", slug="default", **tenant)
     _insert(engine, "urgencies", urgency_id="ug", slug="standard", **tenant)
+    _insert(engine, "users", id="usr_dana", username="dana")
     _insert(engine, "forges", forge_id="fg", **tenant)
     _insert(engine, "secrets", name="x", **tenant)
     _insert(engine, "credentials", credential_id="cr", forge_id="fg", secret_name="x", **tenant)
@@ -120,7 +121,11 @@ def written(tmp_path: Path) -> tuple[StoreActivityReader, dict[str, str]]:
     intentions = plan(fixture(CHUNKS), reader).intentions
     state = inputs(
         tenant="ten_1",
-        identities={("runner", "box"): "rn_box", **{("chunk", key): f"ch_{key}" for key in KEYS}},
+        identities={
+            ("runner", "box"): "rn_box",
+            ("person", "dana"): "usr_dana",
+            **{("chunk", key): f"ch_{key}" for key in KEYS},
+        },
         token_hashes={("chunk", key): f"hash_{key}" for key in KEYS},
         graphs={"review-gated": replace(structure(), graph_id="gr_1")},
     )

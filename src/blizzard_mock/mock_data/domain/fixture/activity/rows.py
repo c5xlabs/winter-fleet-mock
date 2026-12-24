@@ -277,12 +277,13 @@ def compose_chunk_rows(
     placement: Placement,
     anchor: datetime,
     *,
-    usernames: Mapping[str, str],
+    people: Mapping[str, str],
     contents: Mapping[int, str],
     workspace: str,
 ) -> list[FactRow]:
     """Every row of one chunk the apply creates. Its visits are read against the mint anchor, ``anchor`` moved to fit
-    the chunk's mint; its generated usage against ``anchor`` itself, so usage never moves the mint."""
+    the chunk's mint; its generated usage against ``anchor`` itself, so usage never moves the mint.
+    ``people`` is the user id of each person the chunk names, by fixture key, which every actor column records."""
     mint, minted = (anchor, None) if placement.adopted else mint_anchor(chunk, anchor, placement)
     timeline = build_timeline(claimed_shape(chunk, placement.graph), placement.graph, mint, minted)
     timeline, bounces = place_bounces(chunk, placement.graph, timeline)
@@ -333,7 +334,7 @@ def compose_chunk_rows(
     rows += _visit_rows(placement, timeline)
     rows += _route_rows(placement, chunk, timeline, workspace)
     rows += _artifact_rows(chunk, placement, timeline, contents)
-    rows += _status_rows(chunk, placement, timeline, usernames)
+    rows += _status_rows(chunk, placement, timeline, people)
     rows += delivery_rows(
         chunk, chunk_id, timeline, bounces, placement.pulls, placement.refs, seq=len(chunk.artifacts) + 1
     )
@@ -369,7 +370,7 @@ def _artifact_rows(
     return rows
 
 
-def _status_rows(chunk: Chunk, placement: Placement, timeline: Timeline, usernames: Mapping[str, str]) -> list[FactRow]:
+def _status_rows(chunk: Chunk, placement: Placement, timeline: Timeline, people: Mapping[str, str]) -> list[FactRow]:
     chunk_id, current = placement.chunk_id, timeline.current
     rows: list[FactRow] = []
     if isinstance(chunk, Paused):
@@ -380,7 +381,7 @@ def _status_rows(chunk: Chunk, placement: Placement, timeline: Timeline, usernam
                     "chunk_id": chunk_id,
                     "paused": True,
                     "set_at": timeline.resolve(chunk.paused.at),
-                    "set_by": usernames[chunk.paused.by],
+                    "set_by": people[chunk.paused.by],
                 },
             )
         )
@@ -391,7 +392,7 @@ def _status_rows(chunk: Chunk, placement: Placement, timeline: Timeline, usernam
                 {
                     "chunk_id": chunk_id,
                     "stopped_at": timeline.resolve(chunk.stopped.at),
-                    "stopped_by": usernames[chunk.stopped.by],
+                    "stopped_by": people[chunk.stopped.by],
                 },
             )
         )
@@ -405,10 +406,10 @@ def _status_rows(chunk: Chunk, placement: Placement, timeline: Timeline, usernam
         )
         rows.append(row)
     elif isinstance(chunk, WaitingOnHuman) and current is not None:
-        rows += _question_rows(chunk, placement, current, usernames, timeline)
+        rows += _question_rows(chunk, placement, current, people, timeline)
         rows += _decision_rows(chunk, placement, current, timeline)
     elif isinstance(chunk, Running) and current is not None:
-        rows += _question_rows(chunk, placement, current, usernames, timeline)
+        rows += _question_rows(chunk, placement, current, people, timeline)
     elif isinstance(chunk, Done) and timeline.ended is not None:
         rows.append(FactRow("delivery_landed", {"chunk_id": chunk_id, "landed_at": timeline.ended}))
         rows += [_close(chunk_id, source, ref, timeline.ended) for source, ref in placement.refs]
@@ -433,7 +434,7 @@ def _question_rows(
     chunk: WaitingOnHuman | Running,
     placement: Placement,
     current: Visit,
-    usernames: Mapping[str, str],
+    people: Mapping[str, str],
     timeline: Timeline,
 ) -> list[FactRow]:
     """Each question at the current visit; a delivered answer is delivered a second after it is given."""
@@ -453,7 +454,7 @@ def _question_rows(
             runner_id=runner_id,
             epoch=current.epoch,
             answer=None if answer is None else answer.text,
-            answered_by=None if answer is None else usernames[answer.by],
+            answered_by=None if answer is None else people[answer.by],
             answered_at=None if answer is None else timeline.resolve(answer.at),
             delivered=answer is not None and answer.delivered,
             delivered_at=None if answer is None else timeline.resolve(answer.at) + STEP,

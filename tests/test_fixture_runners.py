@@ -118,6 +118,7 @@ def held(text: str, ledger_state: Literal["pending", "done"] = "done") -> Runner
             host_id=None if runner.host is None else f"hs_{runner.host}",
             project_ids={"default": "proj_1"},
             usernames={"fleet_paused": "dana"} if runner.fleet_paused and runner.fleet_paused.by else {},
+            people={"fleet_paused": "usr_dana"} if runner.fleet_paused and runner.fleet_paused.by else {},
         )
     tables: dict[str, list[Mapping[str, object]]] = {}
     for index, row in enumerate(rows):
@@ -137,6 +138,7 @@ def held(text: str, ledger_state: Literal["pending", "done"] = "done") -> Runner
         runner_misses=of("runner_external_usage_misses"),
         host_samples=of("host_external_usage"),
         host_misses=of("host_external_usage_misses"),
+        user_names={"usr_dana": "dana"},
     )
 
 
