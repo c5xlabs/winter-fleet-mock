@@ -37,6 +37,7 @@ ESCALATION_CAUSES = (
     "owner-unresolvable",
     "no-acceptable-harness",
     "harness-version-changed",
+    "scratch-directory-refused",
     "spend-cap",
     "bounce-cap",
     "migration-target-unresolvable",

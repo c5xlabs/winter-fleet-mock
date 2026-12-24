@@ -21,6 +21,8 @@ from blizzard_mock.mock_hub.api.deps import (
     HostReportBody,
     HostRunnerAddBody,
     IncompleteBindingReleaseBody,
+    MarkIconUploadBody,
+    MarkReportBody,
     PlanRequest,
     QueuePeekBody,
     ReleaseBody,
@@ -43,6 +45,7 @@ from blizzard_mock.mock_hub.api.deps import (
     require_active_runner,
 )
 from blizzard_mock.mock_hub.domain.levers import HubLever
+from blizzard_mock.mock_hub.domain.marks import InvalidIcon, Mark
 from blizzard_mock.mock_hub.domain.models import (
     ClaimConflict,
     ClaimDeniedNotReady,
@@ -1081,6 +1084,7 @@ def register_runner(
                 for d in body.declining or ()
             ),
             version=body.version,
+            mark=_stated_mark(body.mark),
         )
     except RunnerVersionRefused as exc:
         content = exc.refusal.model_dump(mode="json")
@@ -1165,6 +1169,49 @@ def heartbeat_runner(
             "Runner not found",
             {"detail": f"unknown runner {runner_id}"},
         )
+    return Response(status_code=204)
+
+
+def _stated_mark(body: MarkReportBody | None) -> Mark | None:
+    return None if body is None else Mark(body.emoji, body.icon_digest)
+
+
+def _invalid_icon_refusal(service: MockHubService, request: Request, exc: InvalidIcon) -> JSONResponse:
+    return _resource_refusal(
+        service,
+        request,
+        None,
+        422,
+        "config-field-invalid",
+        "Configuration field invalid",
+        {"detail": str(exc), "errors": [{"loc": ["body", "icon"], "msg": str(exc), "type": "value_error"}]},
+    )
+
+
+@fleet_router.put("/runners/{runner_id}/mark/icon", status_code=204)
+def upload_runner_mark_icon(
+    runner_id: str,
+    body: MarkIconUploadBody,
+    caller: Principal,
+    request: Request,
+    service: Annotated[MockHubService, Depends(get_service)],
+) -> Response:
+    """Hold the icon the calling runner's registration was asked for, and make it the runner's mark — 403 when the
+    path names another runner, 422 for an icon that is not a PNG or WebP of at most 32 KiB."""
+    if runner_id != caller:
+        return _resource_refusal(
+            service,
+            request,
+            None,
+            403,
+            "runner-ownership",
+            "Runner ownership refused",
+            {"detail": f"token belongs to runner {caller!r}, not {runner_id!r}"},
+        )
+    try:
+        service.upload_runner_mark_icon(runner_id, media_type=body.media_type, data=body.data)
+    except InvalidIcon as exc:
+        return _invalid_icon_refusal(service, request, exc)
     return Response(status_code=204)
 
 
@@ -1316,6 +1363,7 @@ def report_host(
         redirect_uris=body.redirect_uris,
         workspaces=[(w.workspace_id, w.env_capacity, w.claim_limit) for w in body.workspaces],
         subscriptions=[DeclaredSubscription(slug=d.slug, name=d.name, provider=d.provider) for d in body.subscriptions],
+        mark=_stated_mark(body.mark),
     )
 
 
@@ -1325,6 +1373,22 @@ def get_host_record(
 ) -> object:
     """The calling host's own record and the runners standing under it that are not retired."""
     return service.host_record(host_id)
+
+
+@host_router.put("/mark/icon", status_code=204)
+def upload_host_mark_icon(
+    body: MarkIconUploadBody,
+    request: Request,
+    host_id: Annotated[str, Depends(get_host_principal)],
+    service: Annotated[MockHubService, Depends(get_service)],
+) -> Response:
+    """Hold the icon the calling host's report was asked for, and make it the host's mark — 422 for an icon that is
+    not a PNG or WebP of at most 32 KiB."""
+    try:
+        service.upload_host_mark_icon(host_id, media_type=body.media_type, data=body.data)
+    except InvalidIcon as exc:
+        return _invalid_icon_refusal(service, request, exc)
+    return Response(status_code=204)
 
 
 @host_router.post("/events")

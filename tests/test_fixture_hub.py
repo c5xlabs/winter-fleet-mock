@@ -28,9 +28,17 @@ def _identity() -> dict[str, object]:
         "hub_admin": True,
         "permissions": [],
         "tenants": [
-            {"tenant_id": "first", "name": "one", "permissions": ["config:edit", "graph:edit", "chunk:control"]},
+            {
+                "tenant_id": "first",
+                "name": "one",
+                "permissions": ["config:edit", "graph:edit", "chunk:control", "chunk:ingest"],
+            },
             {"tenant_id": "second", "name": "two", "permissions": []},
-            {"tenant_id": "third", "name": "three", "permissions": ["config:edit", "graph:edit", "chunk:control"]},
+            {
+                "tenant_id": "third",
+                "name": "three",
+                "permissions": ["config:edit", "graph:edit", "chunk:control", "chunk:ingest"],
+            },
         ],
     }
 
@@ -90,8 +98,12 @@ _REFUSED_IDENTITIES: list[dict[str, object]] = [
     {"hub_admin": True, "tenants": []},
     {
         "hub_admin": True,
-        "permissions": ["config:edit", "graph:edit", "chunk:control"],
+        "permissions": ["config:edit", "graph:edit", "chunk:control", "chunk:ingest"],
         "tenants": [{"tenant_id": "first", "permissions": []}],
+    },
+    {
+        "hub_admin": True,
+        "tenants": [{"tenant_id": "first", "permissions": ["config:edit", "graph:edit", "chunk:control"]}],
     },
     {"hub_admin": "true", "tenants": []},
 ]

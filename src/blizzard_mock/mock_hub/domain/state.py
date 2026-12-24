@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
+from blizzard_mock.mock_hub.domain.marks import Mark
 from blizzard_mock.mock_hub.domain.models import ChunkState, QuestionState
 from blizzard_mock.mock_hub.domain.wire import RunnerDecliningView, SubscriptionUsageView
 
@@ -176,6 +177,8 @@ class RunnerRow:
         # The throttles the runner last reported as saying no — replaced whole on every registration, empty when it
         # sent none.
         self.declining: tuple[RunnerDecliningView, ...] = ()
+        # The runner's own mark as last accepted; kept by a registration that states none or an invalid one.
+        self.mark: Mark | None = None
         self.paused = False
         self.retired_at: datetime | None = None
         self.retired_by: str | None = None
@@ -203,6 +206,8 @@ class HostRow:
         self.redirect_uris: tuple[str, ...] = ()
         self.workspaces: tuple[tuple[str, int | None, int], ...] = ()
         self.subscriptions: tuple[DeclaredSubscription, ...] = ()
+        # The host's own mark, kept as a runner's is.
+        self.mark: Mark | None = None
         self.retired_at: datetime | None = None
         self.retired_by: str | None = None
         # The host's newest sample and miss per slug, from its own fact lane; the mirror of the real hub's
@@ -328,6 +333,12 @@ class IHubState(Protocol):
         """Make ``token`` the host's current bearer token (``None``: it holds none); the token it held until now is
         revoked."""
         ...
+
+    def hold_mark_icon(self, *, tenant_id: str, digest: str) -> None:
+        """Hold the tenant's icon of that digest from now on; holding it again changes nothing."""
+        ...
+
+    def holds_mark_icon(self, *, tenant_id: str, digest: str) -> bool: ...
 
     def reported_facts(self, runner_id: str) -> ReportedRunnerFacts:
         """This runner's self-reported facts, minting an empty set on first touch — never

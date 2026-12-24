@@ -1,4 +1,4 @@
-"""The mock hub's hosts: ``POST /api/hosts``, a host's bearer token on the five ``/api/fleet/host*`` routes and on
+"""The mock hub's hosts: ``POST /api/hosts``, a host's bearer token on the ``/api/fleet/host*`` routes and on
 nothing else, and a runner added under a host."""
 
 from __future__ import annotations

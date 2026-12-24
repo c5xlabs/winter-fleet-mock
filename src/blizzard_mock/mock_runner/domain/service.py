@@ -104,12 +104,14 @@ class MockRunnerService:
         subscriptions: list[dict[str, Any]] | None = None,
         declining: list[dict[str, Any]] | None = None,
         shell_checks: bool | None = None,
+        mark: Any = None,
     ) -> dict[str, Any]:
         """Register with the hub. ``capabilities`` is the raw
         ``{harness_id, version?, tiers?, supported_models?, default?}`` snapshot a test wants the hub to see —
         settable directly, with no real harness adapter behind it. ``subscriptions``
         is forwarded only when supplied, driving the hub's rosterless fallback when it
-        is left out; ``declining`` likewise, the throttle reasons a runner reports saying no."""
+        is left out; ``declining`` likewise, the throttle reasons a runner reports saying no; and ``mark``,
+        sent as given, a malformed one included."""
         self._apply_delay(None)
         status, body = self._gw.register(
             name=self._name,
@@ -118,10 +120,20 @@ class MockRunnerService:
             subscriptions=subscriptions,
             declining=declining,
             shell_checks=shell_checks,
+            mark=mark,
         )
         registered_id = body.get("runner_id")
         if status in (200, 201) and isinstance(registered_id, str):
             self._runner_id = registered_id
+        return self._observed(status, body)
+
+    def upload_mark_icon(self, *, media_type: str, data: str, runner_id: str | None = None) -> dict[str, Any]:
+        """Upload an icon as the mark of ``runner_id``, by default the id the latest registration answered."""
+        self._apply_delay(None)
+        target = runner_id or self._runner_id
+        if target is None:
+            return {"drove": False, "reason": "this driver has not registered"}
+        status, body = self._gw.upload_mark_icon(target, {"media_type": media_type, "data": data})
         return self._observed(status, body)
 
     def peek(self) -> dict[str, Any]:

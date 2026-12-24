@@ -14,6 +14,8 @@ a hub reacts to it.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -487,6 +489,7 @@ def test_driver_learns_its_runner_id_from_its_first_registration(stack: tuple[Te
         ],
         "hub_version": "0.2.0",
         "window": {"floor": "0.2", "ceiling": "0.2"},
+        "mark_icon_wanted": None,
     }
     assert service.runner_id == "runner-mock"
 
@@ -1318,3 +1321,24 @@ def test_drive_reset_clears_declared_git_commits(stack: tuple[TestClient, TestCl
     runner.post("/_drive/reset")
     read_back = runner.post("/_drive/get-git-commits", json={"lease_id": "lease_4"}).json()
     assert read_back["declarations"] == {}
+
+
+def test_a_driven_mark_reaches_the_hub_and_its_icon_uploads(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    png = b"\x89PNG\r\n\x1a\n"
+    icon = {"media_type": "image/png", "data": base64.b64encode(png).decode()}
+    mark = {"icon_digest": hashlib.sha256(png).hexdigest()}
+    assert runner.post("/_drive/upload-mark-icon", json=icon).json()["drove"] is False
+
+    asked = runner.post("/_drive/register", json={"mark": mark}).json()
+    uploaded = runner.post("/_drive/upload-mark-icon", json=icon).json()
+    foreign = runner.post("/_drive/upload-mark-icon", json={**icon, "runner_id": "rn_other"}).json()
+    held = runner.post("/_drive/register", json={"mark": mark}).json()
+    runner.post("/_drive/register", json={"mark": "junk"})
+    runner.post("/_drive/register", json={})
+
+    assert asked["response"]["mark_icon_wanted"] == mark["icon_digest"]
+    assert (uploaded["status"], foreign["status"]) == (204, 403)
+    assert held["response"]["mark_icon_wanted"] is None
+    sent = [r["body"] for r in hub.get("/_captured").json()["requests"] if r["path"] == "/api/fleet/runners"]
+    assert [body.get("mark", "unstated") for body in sent] == [mark, mark, "junk", "unstated"]

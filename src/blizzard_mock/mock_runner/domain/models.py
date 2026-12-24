@@ -43,6 +43,18 @@ class RegisterBody(BaseModel):
     #: as a runner that predates it.
     declining: list[dict[str, Any]] | None = None
     shell_checks: bool | None = None
+    #: The runner's own mark, ``{emoji, icon_digest}`` or any other JSON a test wants the hub to tolerate; left out,
+    #: the driver states none.
+    mark: Any = None
+
+
+class UploadMarkIconBody(BaseModel):
+    """POST /_drive/upload-mark-icon — upload the icon a registration's reply asked for, its bytes in base64.
+    ``runner_id`` defaults to the driver's own; another's drives the ownership refusal."""
+
+    media_type: str
+    data: str
+    runner_id: str | None = None
 
 
 class PeekMatchedBody(BaseModel):

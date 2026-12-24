@@ -479,6 +479,8 @@ class RunnerRegistrationResponse(BaseModel):
     subscription_unrostered: bool = False
     hub_version: str | None = None
     window: VersionWindowView | None = None
+    # The digest of the stated mark's icon when the hub does not hold it.
+    mark_icon_wanted: str | None = None
 
 
 class RunnerAddResponse(BaseModel):
@@ -514,6 +516,8 @@ class HostRecordResponse(BaseModel):
     registered_at: str | None = None
     last_seen_at: str | None = None
     runners: list[HostRunnerView] = Field(default_factory=list[HostRunnerView])
+    # The digest of the reported mark's icon when the hub does not hold it; always ``None`` on a read.
+    mark_icon_wanted: str | None = None
 
 
 class HostAddResponse(BaseModel):

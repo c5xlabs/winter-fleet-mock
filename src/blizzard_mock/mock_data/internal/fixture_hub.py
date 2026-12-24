@@ -304,7 +304,9 @@ def read_hub(base_url: str, tenant_id: str, *, transport: httpx.BaseTransport | 
     with _client(base_url, transport) as client:
         identity = _identity(client)
         tenant = next((tenant for tenant in identity.tenants if tenant.tenant_id == tenant_id), None)
-        if tenant is None or not {"config:edit", "graph:edit", "chunk:control"} <= set(tenant.permissions):
+        if tenant is None or not {"config:edit", "graph:edit", "chunk:control", "chunk:ingest"} <= set(
+            tenant.permissions
+        ):
             raise HubRefusal("selected tenant lacks required permissions")
         headers = {"X-Blizzard-Tenant": tenant.tenant_id}
         config = _get(client, "/api/config/export", headers=headers, params={"version": "3"})
