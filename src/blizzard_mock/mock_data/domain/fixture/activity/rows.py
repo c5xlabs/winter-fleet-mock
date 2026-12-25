@@ -18,7 +18,8 @@ from ...hub.decision_seed import DecisionChoice, compose_decision
 from ...hub.escalation_seed import compose_escalation
 from ...hub.lease_seed import HUB_RUNNER_ID, compose_lease_rows
 from ...hub.question_seed import compose_question
-from ...ids import ARTIFACT_PREFIX, DEPENDENCY_PREFIX, TRANSITION_PREFIX
+from ...hub.step_start_seed import StepNode, compose_step_start
+from ...ids import ARTIFACT_PREFIX, DEPENDENCY_PREFIX, STEP_START_PREFIX, TRANSITION_PREFIX
 from ..graph_structure import GraphStructure
 from ..models import Chunk, Claimed, Done, NeedsHuman, Paused, Running, Stopped, WaitingOnHuman
 from .delivery import PullFacts, commit_artifact, covering, delivery_rows, place_bounces
@@ -339,7 +340,15 @@ def compose_chunk_rows(
         chunk, chunk_id, timeline, bounces, placement.pulls, placement.refs, seq=len(chunk.artifacts) + 1
     )
     rows += usage_rows(chunk_id, placement.usage, timeline, placement.runner_id, anchor)
-    return rows
+    graph = placement.graph
+    start = compose_step_start(
+        rows,
+        chunk_id=chunk_id,
+        entry_node_id=graph.entry_node_id,
+        nodes={node.node_id: StepNode(node.executor, node.judged_by) for node in graph.nodes},
+        start_id=lambda started: derived_id(STEP_START_PREFIX, chunk_id, f"step-start/{started.isoformat()}", started),
+    )
+    return rows if start is None else [*rows, start]
 
 
 def _artifact_rows(

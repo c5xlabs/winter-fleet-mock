@@ -382,6 +382,16 @@ def stamp_rows(
     return stamped
 
 
+#: The hub tables a newer release adds whose rows a seed omits from a store migrated to a release before them, so one
+#: composition seeds every hub release an upgrade is rehearsed from. Any other table a row names must exist.
+RELEASE_OPTIONAL_TABLES: frozenset[str] = frozenset({"step_starts"})
+
+
+def omit_absent_optional(rows: Sequence[FactRow], schema: Mapping[str, ReflectedTable]) -> list[FactRow]:
+    """``rows`` without those of a :data:`RELEASE_OPTIONAL_TABLES` table ``schema`` lacks."""
+    return [row for row in rows if row.table in schema or row.table not in RELEASE_OPTIONAL_TABLES]
+
+
 def require_runner(rows: Sequence[FactRow], schema: Mapping[str, ReflectedTable]) -> None:
     """Refuse a row of a runner-scoped table that requires :data:`RUNNER_COLUMN` and was
     stamped none — a runner store named by ``--url`` whose runner never registered."""
