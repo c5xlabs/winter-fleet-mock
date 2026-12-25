@@ -202,7 +202,6 @@ chunks:
 
   - key: rotate-staging-creds
     work: [rotate-staging-creds]   # hub-authored work item; adopts the chunk the hub mints for it
-    graph: default
     status: ready
     urgency: urgent
 

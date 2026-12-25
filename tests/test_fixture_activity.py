@@ -464,7 +464,7 @@ def test_a_hub_item_is_refused_beside_other_work_and_adopted_alone_on_the_hubs_g
     routed = "  - {key: c, work: [hi], status: running, node: build, runner: box, environments: [e1]}\n"
     with pytest.raises(ApplicationRefusal, match="its environments cannot be set"):
         plan_with_backlog([documents[0], document(fixture(routed, "defaults: {graph: default}\n"))], handlers)
-    elsewhere = [documents[0], document(fixture("  - {key: c, work: [hi], status: not_ready}\n"))]
+    elsewhere = [documents[0], document(fixture("  - {key: c, work: [hi], status: not_ready, graph: review-gated}\n"))]
     with pytest.raises(ApplicationRefusal, match="mints a hub item's chunk on graph default, not review-gated"):
         plan_with_backlog(elsewhere, handlers)
     other = "defaults: {graph: default, project: other}\n"
@@ -489,10 +489,48 @@ def test_a_hub_item_lands_on_the_default_graph_the_tenant_settings_name() -> Non
     assert item.context["hub_item"] == "hi"
     packaged = [
         kept[0],
-        document(fixture("  - {key: c, work: [hi], status: not_ready}\n", "defaults: {graph: default}\n")),
+        document(fixture("  - {key: c, work: [hi], status: not_ready, graph: default}\n")),
     ]
     with pytest.raises(ApplicationRefusal, match="mints a hub item's chunk on graph default-delivery, not default"):
         plan_with_backlog(packaged, handlers)
+
+
+class NamedGraphs(Reader):
+    """A reader that, like the hub's, returns only the graphs it is asked for."""
+
+    def snapshot(self, graphs: frozenset[str], references: References) -> ActivitySnapshot:
+        held = super().snapshot(graphs, references)
+        return replace(held, graphs={name: graph for name, graph in held.graphs.items() if name in graphs})
+
+
+def test_a_chunk_naming_no_graph_is_minted_on_the_graph_the_tenant_settings_name() -> None:
+    reader = NamedGraphs(world(graphs={"default-delivery": structure()}, default_graph="default-delivery"))
+    [item] = plan(fixture("  - {key: c, work: [i1], status: ready}\n", ""), reader).intentions
+    assert (item.action, reader.calls) == ("create", 2)
+
+
+@pytest.mark.parametrize("tenant", ["default", "default-delivery"])
+def test_a_hub_items_chunk_follows_the_tenants_graph_over_its_fixtures_default(tenant: str) -> None:
+    graphs = {tenant: structure(), "review-gated": structure()}
+    handlers: Any = {"activity": ActivityHandler(NamedGraphs(world(graphs=graphs, default_graph=tenant)))}
+    documents = [
+        document(BACKLOG_HUB_ITEM, "backlog.yaml"),
+        document(fixture("  - {key: c, work: [hi], status: not_ready}\n")),
+    ]
+    [item] = plan_with_backlog(documents, handlers).intentions
+    assert (item.action, item.context["hub_item"]) == ("adopt-write", "hi")
+
+
+def test_a_hub_item_lands_on_the_default_graph_the_same_apply_sets() -> None:
+    graphs = {"default": structure(), "lane": structure()}
+    handlers: Any = {"activity": ActivityHandler(NamedGraphs(world(graphs=graphs)))}
+    shell = document("fixture: 1\nkind: shell\nname: s\nsettings: {default_graph: lane}\n", "shell.yaml")
+    chunk = document(fixture("  - {key: c, work: [hi], status: not_ready, graph: lane}\n"))
+    declarations = DeclarationView.of([shell, document(BACKLOG_HUB_ITEM, "backlog.yaml"), chunk])
+    [item] = handlers["activity"].plan([chunk], "", declarations).intentions
+    assert item.action == "adopt-write"
+    with pytest.raises(ApplicationRefusal, match="on graph default, not lane"):
+        handlers["activity"].plan([chunk], "p1-", declarations)
 
 
 class BacklogStub:

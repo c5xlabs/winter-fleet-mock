@@ -16,6 +16,8 @@ from .usage_events import HeldEvent
 #: The graph a chunk is minted on when neither it nor its fixture's defaults name one, and the tenant's settings name no
 #: other default graph — the packaged triage graph's name.
 DEFAULT_GRAPH = "default"
+#: The packaged triage graph's name on a hub from before the ``default_graph`` setting, which always mints onto it.
+UNSET_DEFAULT_GRAPH = "default-delivery"
 #: The project and urgency a chunk takes when neither it nor its fixture's defaults name one.
 DEFAULT_PROJECT = "default"
 #: The work source every hub item belongs to.
