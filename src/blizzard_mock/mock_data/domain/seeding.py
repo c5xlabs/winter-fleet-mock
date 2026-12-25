@@ -85,6 +85,11 @@ URGENCY_LIFECYCLE_FACTS_TABLE = "urgency_lifecycle_facts"
 #: The hub's change history: one row per write of a configuration record, naming it by kind and key.
 CONFIG_CHANGES_TABLE = "config_changes"
 
+#: A tenant's roles and their verbs, written at its founding, and the grants written beside each membership.
+ROLES_TABLE = "roles"
+ROLE_VERBS_TABLE = "role_verbs"
+GRANT_FACTS_TABLE = "grant_facts"
+
 #: The hub tables that carry no tenant key, kept in step by hand with the ``GLOBAL_TABLES``
 #: the hub's schema module declares — the list a ``reset`` falls back to when that module
 #: can't be imported, which is the usual case: this tool never depends on ``blizzard``.
@@ -182,15 +187,19 @@ def _change_history_of(record_kind: str, table: str, key_column: str) -> KeepRul
 
 def hub_reset_boundary(global_tables: frozenset[str]) -> ResetBoundary:
     """The hub store's reset boundary: ``global_tables`` stay whole, and so does each tenant's
-    starting state, since nothing re-creates a tenant after a reset. A hub from before
+    starting state — its roles among it — since nothing re-creates a tenant after a reset. The grants across a tenant
+    stay beside the memberships they mirror. A hub from before
     tenancy has no ``tenants`` table and is emptied whole."""
     of_a_kept_urgency = (
         KeepRule(references=(KeptReference(column="urgency_id", table=URGENCIES_TABLE, in_column="urgency_id"),)),
     )
     default_urgency = KeptReference(column="urgency_id", table=TENANT_SETTINGS_TABLE, in_column="default_urgency_id")
     return ResetBoundary(
-        kept_tables=global_tables | {TENANTS_TABLE, WORK_ITEM_SEQUENCE_TABLE, TENANT_SETTINGS_TABLE},
+        kept_tables=global_tables
+        | {TENANTS_TABLE, WORK_ITEM_SEQUENCE_TABLE, TENANT_SETTINGS_TABLE, ROLES_TABLE, ROLE_VERBS_TABLE},
         kept_rows={
+            # Each tenant-wide grant stays beside its membership; every project grant goes, the default project's too.
+            GRANT_FACTS_TABLE: (KeepRule(equals={PROJECT_COLUMN: None}),),
             PROJECTS_TABLE: (KeepRule(equals={"slug": DEFAULT_PROJECT_SLUG}),),
             URGENCIES_TABLE: (KeepRule(references=(default_urgency,)),),
             URGENCY_POSITIONS_TABLE: of_a_kept_urgency,

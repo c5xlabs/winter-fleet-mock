@@ -86,7 +86,7 @@ from ..domain.fixture.shell_records import ShellRecords
 from ..domain.fixture.tenant import TenantRecord, TenantSelection, absent_tenant_snapshot, select_tenant
 from ..domain.ids import mint
 from ..domain.schema_contract import SchemaDriftError
-from ..domain.seeding import SeedIntegrityError
+from ..domain.seeding import ROLES_TABLE, SeedIntegrityError
 from .fixture_activity import StoreActivityReader
 from .fixture_backlog_writer import Confirmed, Record, write_forge_items, write_hub_items, write_pulls
 from .fixture_environment import FixtureEnvironment, resolve_environment
@@ -473,6 +473,7 @@ class _Reader:
             and entry.kind in {"person", "invitation"}
         }
         users: list[Mapping[str, object]] = []
+        role_ids: dict[str, str] = {}
         memberships: list[Mapping[str, object]] = []
         invitations: list[Mapping[str, object]] = []
         if any(kind in {"person", "invitation"} for kind, _ in keys):
@@ -524,6 +525,21 @@ class _Reader:
                         ),
                     ]
                 )
+                if store.has_column("grant_facts", "role_id"):
+                    shapes.append(
+                        FactRow(
+                            "grant_facts",
+                            {
+                                "tenant_id": self.tenant_id,
+                                "holder_kind": "user",
+                                "holder_id": "",
+                                "project_id": None,
+                                "role_id": "",
+                                "set_at": placeholder,
+                                "set_by": "operator",
+                            },
+                        )
+                    )
             if any(kind == "invitation" for kind, _ in keys):
                 shapes.append(
                     FactRow(
@@ -537,10 +553,17 @@ class _Reader:
                             "created_by": "operator",
                             "created_at": placeholder,
                             "expires_at": placeholder,
+                            **({"role_id": ""} if store.has_column("invitations", "role_id") else {}),
                         },
                     )
                 )
             store.validate_fixture_rows(shapes)
+            if store.has_column(ROLES_TABLE, "builtin"):
+                role_ids = {
+                    str(row["builtin"]): str(row["role_id"])
+                    for row in store.query_tables({ROLES_TABLE: {"role_id", "builtin"}}).get(ROLES_TABLE, [])
+                    if row["builtin"] is not None
+                }
         present_ids = {str(row["id"]) for row in users} | {str(row["invitation_id"]) for row in invitations}
         self.identities.update({("secret", name): name for name, retired in hub.secrets.items() if not retired})
         return ShellSnapshot(
@@ -579,6 +602,7 @@ class _Reader:
                 and entry.minted_id is not None
             },
             self.instant,
+            role_ids,
         )
 
 

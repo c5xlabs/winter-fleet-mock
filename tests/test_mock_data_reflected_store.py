@@ -892,6 +892,53 @@ def test_hub_reset_keeps_each_tenants_starting_rows_and_the_global_tables(tmp_pa
     assert summary.tables_kept == 4  # tenants, tenant_settings, users, work_item_sequence
 
 
+def test_hub_reset_keeps_each_tenants_roles_and_the_grants_across_it(tmp_path: Path) -> None:
+    """A tenant's roles are its starting state, and a grant across it mirrors a membership the reset keeps; a project
+    grant goes with the projects."""
+    url, _meta = _tenant_boundary_store(tmp_path)
+    engine = create_engine(url)
+    meta = MetaData()
+    roles = Table(
+        "roles",
+        meta,
+        Column("role_id", String, primary_key=True),
+        Column("tenant_id", String, nullable=False),
+        Column("name", String, nullable=False),
+    )
+    verbs = Table(
+        "role_verbs",
+        meta,
+        Column("role_id", String, primary_key=True),
+        Column("verb", String, primary_key=True),
+        Column("tenant_id", String, nullable=False),
+    )
+    grants = Table(
+        "grant_facts",
+        meta,
+        Column("id", Integer, primary_key=True),
+        Column("tenant_id", String, nullable=False),
+        Column("holder_id", String, nullable=False),
+        Column("project_id", String, nullable=True),
+        Column("role_id", String, nullable=True),
+    )
+    meta.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(roles.insert().values(role_id="role_a_guest", tenant_id=_TENANT_A, name="guest"))
+        conn.execute(verbs.insert().values(role_id="role_a_guest", verb="fleet:view", tenant_id=_TENANT_A))
+        conn.execute(grants.insert().values(id=1, tenant_id=_TENANT_A, holder_id="usr_1", role_id="role_a_guest"))
+        conn.execute(
+            grants.insert().values(
+                id=2, tenant_id=_TENANT_A, holder_id="usr_1", project_id="proj_other", role_id="role_a_guest"
+            )
+        )
+
+    _store(url).reset(hub_reset_boundary(HUB_GLOBAL_TABLES))
+
+    assert _rows(url, "roles", "role_id") == [("role_a_guest",)]
+    assert _rows(url, "role_verbs", "role_id", "verb") == [("role_a_guest", "fleet:view")]
+    assert _rows(url, "grant_facts", "id", "project_id") == [(1, None)]
+
+
 def test_hub_reset_keeps_the_urgency_each_tenants_settings_name(tmp_path: Path) -> None:
     """The settings row's reference decides which urgency survives, not its slug: an
     operator may have moved the default."""

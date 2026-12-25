@@ -63,7 +63,7 @@ def hub_rows(target: FixtureApplyEnvironment) -> dict[str, list[tuple[Any, ...]]
     with sqlite3.connect(f"file:{database}?mode=ro", uri=True) as db:
         return {
             table: db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall()
-            for table in ("users", "membership_facts", "invitations", "invitation_facts")
+            for table in ("users", "membership_facts", "grant_facts", "invitations", "invitation_facts")
         }
 
 

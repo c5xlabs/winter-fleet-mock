@@ -106,3 +106,54 @@ def test_proposal_unchanged_and_unreconciled_do_not_write() -> None:
     )
     assert batch.rows == []
     assert batch.entries == []
+
+
+def test_a_membership_is_written_beside_its_tenant_wide_grant_and_an_invitation_names_its_role_id() -> None:
+    value = {"username": "a", "display_name": "A", "email": "a@x", "role": "admin"}
+    person = Intention("person", "alice", "create", value, {"role_id": "rol_a"})
+    invited = {"email": "x@example.com", "role": "guest", "at": "-1d", "expires": "+7d"}
+    invitation = Intention("invitation", "key", "create", invited, {"role_id": "rol_g"})
+    at = datetime(2026, 2, 1, tzinfo=UTC)
+    identities = {("person", "alice"): "usr1", ("invitation", "key"): "inv1"}
+    inputs = StoreInputs("tenant", at, identities, {("invitation", "key"): "hash"}, {})
+
+    batch = compose_store_batch(CONTRIBUTORS, [person, invitation], {}, inputs)
+
+    tables = {row.table: row.values for row in batch.rows}
+    assert [row.table for row in batch.rows] == ["users", "membership_facts", "grant_facts", "invitations"]
+    assert tables["grant_facts"] == {
+        "tenant_id": "tenant",
+        "holder_kind": "user",
+        "holder_id": "usr1",
+        "project_id": None,
+        "role_id": "rol_a",
+        "set_at": at,
+        "set_by": "operator",
+    }
+    assert tables["invitations"]["role_id"] == "rol_g"
+
+
+def test_a_repaired_membership_gains_its_grant() -> None:
+    context = {"id": "usr1", "membership_missing": True, "role_id": "rol_g"}
+    item = Intention("person", "alice", "unchanged", {"role": "guest"}, context)
+
+    batch = compose_store_batch(
+        CONTRIBUTORS, [item], {}, StoreInputs("tenant", datetime(2026, 1, 1, tzinfo=UTC), {}, {}, {})
+    )
+
+    assert [row.table for row in batch.rows] == ["membership_facts", "grant_facts"]
+    assert (batch.rows[1].values["holder_id"], batch.rows[1].values["role_id"]) == ("usr1", "rol_g")
+
+
+def test_a_hub_from_before_roles_writes_no_grant_and_no_role_id() -> None:
+    invited = {"email": "x@example.com", "role": "guest", "at": "-1d", "expires": "+7d"}
+    invitation = Intention("invitation", "key", "create", invited)
+    item = Intention("person", "alice", "unchanged", {"role": "guest"}, {"id": "usr1", "membership_missing": True})
+    inputs = StoreInputs(
+        "tenant", datetime(2026, 1, 1, tzinfo=UTC), {("invitation", "key"): "inv1"}, {("invitation", "key"): "hash"}, {}
+    )
+
+    batch = compose_store_batch(CONTRIBUTORS, [item, invitation], {}, inputs)
+
+    assert [row.table for row in batch.rows] == ["membership_facts", "invitations"]
+    assert "role_id" not in batch.rows[1].values
