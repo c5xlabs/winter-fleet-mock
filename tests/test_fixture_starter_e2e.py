@@ -76,6 +76,11 @@ def masked(entries: list[Any]) -> list[str]:
     return sorted(lines)
 
 
+def _hub_paced(artifact: dict[str, Any]) -> bool:
+    """A marker the hub's delivery pass writes on its own clock, after the apply: a parked pull request's wait."""
+    return str(artifact["name"]).startswith("awaiting-external-merge")
+
+
 def generated_text(seen: World) -> dict[str, list[str]]:
     """Everything the world says, as the rerun must repeat it word for word."""
     return {
@@ -111,7 +116,7 @@ def generated_text(seen: World) -> dict[str, list[str]]:
                     [ref["label"] for ref in c["work_refs"]],
                     c["status"],
                     c["current_node_name"],
-                    [[a["node_name"], a["name"], a["content"]] for a in c["artifacts"]],
+                    [[a["node_name"], a["name"], a["content"]] for a in c["artifacts"] if not _hub_paced(a)],
                     [[u["kind"], u["model"], u["input_tokens"], u["output_tokens"], u["cost_usd"]] for u in c["usage"]],
                     [[q["question"], q["options"], q["answer"]] for q in c["questions"]],
                 ]
@@ -193,7 +198,10 @@ def test_the_starter_world_holds_every_state_and_a_rerun_over_a_changed_env_repe
     tick(first.runner_url)
     tick(first.runner_url)
     time.sleep(HUB_POLL_SECONDS)
-    assert missing(world(target)) == []
+    polled = world(target)
+    assert missing(polled) == []
+    waits = [cast("dict[str, Any] | None", c.get("pending")) for c in polled.chunks]
+    assert any(w and w["kind"] == "awaiting-merge" for w in waits)  # the billing pull request, parked
     invariants(target, target.listening("runner"))
 
     auth = {"Authorization": "token mock-forge-token"}
