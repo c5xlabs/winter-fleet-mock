@@ -317,7 +317,9 @@ decides:
 | `absent`             | **404** `{"detail": "Not Found"}` before the credential is read — a hub that predates the route         |
 
 `ms` answers late: any answer but `absent` waits that long after the gate. `caller` (a runner or host id) and
-`user_id` narrow the script to one caller and one person; any other request gets the unscripted confirmation. A
+`user_id` narrow the script to one caller and one person; any other request gets the unscripted confirmation.
+`absent` answers every request, and arming it with either field is refused. A one-shot (`remaining`) `silent` is spent on arrival, so only
+`hold_s` ends its hold. A
 runner's credential and a host's are answered alike, so a test scripts either by arming the lever and calling with
 that credential:
 

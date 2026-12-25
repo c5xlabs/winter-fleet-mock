@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 #: The problem type a refused *person* is answered with. Every other 401/403 refuses the credential.
 SIGN_IN_ENDED = "sign-in-ended"
@@ -37,8 +37,8 @@ class SignInAnswer(StrEnum):
 
 class SignInScript(BaseModel):
     """The ``sign_in_answer`` lever's payload. ``caller`` and ``user_id`` narrow it to one runner or host id and one
-    person; a request outside them gets the unscripted confirmation. ``ms`` answers late, after the credential is
-    read."""
+    person; a request outside them gets the unscripted confirmation. ``absent`` takes neither. ``ms`` answers late,
+    after the credential is read."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -50,6 +50,13 @@ class SignInScript(BaseModel):
     verbs: list[str] = Field(default_factory=lambda: ["fleet:view"])
     ms: int = Field(default=0, ge=0)
     hold_s: float = Field(default=60.0, gt=0)
+
+    @model_validator(mode="after")
+    def _absent_reads_no_request(self) -> SignInScript:
+        """``absent`` answers before the credential or body is read, so it cannot be narrowed by them."""
+        if self.answer is SignInAnswer.ABSENT and (self.caller is not None or self.user_id is not None):
+            raise ValueError("answer 'absent' answers every request; it takes no caller or user_id")
+        return self
 
     def applies_to(self, caller: str, user_id: str) -> bool:
         return self.caller in (None, caller) and self.user_id in (None, user_id)

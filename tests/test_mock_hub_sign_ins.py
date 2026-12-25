@@ -140,6 +140,20 @@ def test_a_silent_hub_holds_the_request_then_gives_no_answer(client: TestClient,
 
 
 @CALLERS
+def test_a_one_shot_silent_hub_still_holds_the_request_then_lifts(client: TestClient, credential: Caller) -> None:
+    _, headers = credential(client)
+    resp = client.post("/_levers/sign_in_answer", json={"payload": {"answer": "silent", "hold_s": 0.3}, "remaining": 1})
+    assert "armed" in resp.json()
+
+    started = time.monotonic()
+    held = client.post(PATH, json=PERSON, headers=headers)
+
+    assert time.monotonic() - started >= 0.3
+    assert held.status_code == 504
+    assert client.post(PATH, json=PERSON, headers=headers).status_code == 200
+
+
+@CALLERS
 def test_clearing_the_lever_releases_a_held_request(client: TestClient, credential: Caller) -> None:
     _, headers = credential(client)
     _arm(client, answer="silent", hold_s=30)
@@ -168,6 +182,14 @@ def test_a_hub_without_the_route_answers_404_before_reading_the_credential(
     assert client.post(PATH, json=PERSON, headers=headers).json() == {"detail": "Not Found"}
     resp = client.post(PATH, json=PERSON)
     assert resp.status_code == 404
+
+
+@pytest.mark.parametrize("narrowing", [{"caller": "rn_x"}, {"user_id": "u_ada"}])
+def test_an_absent_hub_cannot_be_narrowed(client: TestClient, narrowing: dict[str, str]) -> None:
+    resp = client.post("/_levers/sign_in_answer", json={"payload": {"answer": "absent", **narrowing}})
+
+    assert "armed" not in resp.json()
+    assert client.post(PATH, json=PERSON).status_code == 401
 
 
 @CALLERS
@@ -202,7 +224,7 @@ def test_the_real_gate_refuses_a_rotated_runner_token_as_revoked(client: TestCli
     assert _problem_type(resp) == "urn:blizzard:problem:authentication-revoked"
 
 
-def test_the_real_gate_refuses_a_retired_runner_403(client: TestClient) -> None:
+def test_the_real_gate_refuses_a_retired_runner_as_revoked(client: TestClient) -> None:
     _, host = _host(client)
     runner = client.post("/api/fleet/host/runners", json={"name": "r1"}, headers=host).json()
     retire = client.post(f"/api/fleet/host/runners/{runner['runner_id']}/retire", json={}, headers=host)
@@ -210,8 +232,9 @@ def test_the_real_gate_refuses_a_retired_runner_403(client: TestClient) -> None:
 
     resp = client.post(PATH, json=PERSON, headers=_bearer(runner["token"]))
 
-    assert resp.status_code in (401, 403)
-    assert _problem_type(resp) != "urn:blizzard:problem:sign-in-ended"
+    # Retiring revokes the runner's token, so the gate answers 401 before any retired check.
+    assert resp.status_code == 401
+    assert _problem_type(resp) == "urn:blizzard:problem:authentication-revoked"
 
 
 def test_a_runner_under_a_host_is_answered_as_itself(client: TestClient) -> None:

@@ -84,9 +84,11 @@ def _armed(service: MockHubService) -> tuple[Lever | None, SignInScript]:
     return lever, SignInScript.model_validate(lever.payload)
 
 
-async def _held_until_cleared(service: MockHubService, lever: Lever, hold_s: float) -> None:
+async def _held_until_cleared(service: MockHubService, lever: Lever, hold_s: float, *, spent: bool) -> None:
+    """Hold until ``hold_s`` passes or the lever is cleared. A ``spent`` one-shot lever is already gone, so only
+    ``hold_s`` ends its hold."""
     deadline = time.monotonic() + hold_s
-    while time.monotonic() < deadline and service.levers.find(HubLever.SIGN_IN_ANSWER, None) is lever:
+    while time.monotonic() < deadline and (spent or service.levers.find(HubLever.SIGN_IN_ANSWER, None) is lever):
         await asyncio.sleep(_POLL_S)
 
 
@@ -102,11 +104,12 @@ async def confirm_sign_in(
     if lever is None or not script.applies_to(caller.caller_id, body.user_id):
         return _confirmation(UNSCRIPTED, body.user_id)
     service.levers.consume(lever)
+    spent = service.levers.find(HubLever.SIGN_IN_ANSWER, None) is not lever
     if script.ms:
         await asyncio.sleep(script.ms / 1000.0)
     match script.answer:
         case SignInAnswer.SILENT:
-            await _held_until_cleared(service, lever, script.hold_s)
+            await _held_until_cleared(service, lever, script.hold_s, spent=spent)
             return JSONResponse(status_code=504, content={"detail": "the hub gave no answer"})
         case SignInAnswer.SIGN_IN_ENDED:
             return JSONResponse(
