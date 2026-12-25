@@ -54,6 +54,7 @@ class NodeRef:
 
     node_id: str
     executor: str  # "runner" | "hub"
+    judged_by: str = "worker"  # "worker" | "human"
 
 
 @dataclass(frozen=True)
@@ -234,6 +235,7 @@ def hydrate_graph_context(graph_row: Mapping[str, object], node_rows: Sequence[M
         str(require_column(row, "name", table="graph_nodes")): NodeRef(
             node_id=str(require_column(row, "node_id", table="graph_nodes")),
             executor=str(require_column(row, "executor", table="graph_nodes")),
+            judged_by=str(row.get("judged_by") or "worker"),
         )
         for row in node_rows
     }
