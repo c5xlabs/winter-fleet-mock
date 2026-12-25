@@ -568,6 +568,35 @@ class MeTenantView(BaseModel):
     permissions: list[str] = []
 
 
+class AreaRefView(BaseModel):
+    """Mirrors ``winter_fleet.wire.me.AreaRef`` — the tenant, or one project of it."""
+
+    kind: str
+    project_id: str | None = None
+
+
+class RoleRefView(BaseModel):
+    """Mirrors ``winter_fleet.wire.me.RoleRef``."""
+
+    role_id: str
+    name: str
+
+
+class GrantRefView(BaseModel):
+    """Mirrors ``winter_fleet.wire.me.GrantRef`` — one grant the caller holds, its role in its area."""
+
+    area: AreaRefView
+    role: RoleRefView
+
+
+class ReachView(BaseModel):
+    """Mirrors ``winter_fleet.wire.me.ReachView`` — the verbs held across the tenant and those each project adds. The
+    mock models no permission vocabulary, so both are empty."""
+
+    tenant: list[str] = []
+    projects: dict[str, list[str]] = {}
+
+
 class MeView(BaseModel):
     """Mirrors ``winter_fleet.hub.api.me.MeResponse`` — the caller, every tenant it may enter ordered by
     id, and the role of the tenant the request resolves (``None`` when it resolves none)."""
@@ -582,6 +611,11 @@ class MeView(BaseModel):
     hub_admin: bool = False
     # The hub's own `public_url` setting, which the mock has none of.
     public_url: str | None = None
+    # The operator holds no grant: nobody is a member of a hub without sign-in.
+    grants: list[GrantRefView] = []
+    reach: ReachView = ReachView()
+    # The mock answers as a hub without sign-in.
+    sign_in: bool = False
 
 
 class RunnerFactAck(BaseModel):
