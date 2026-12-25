@@ -368,6 +368,11 @@ class ActivityHandler:
         references = _references(entries, documents, frozenset(keys))
         references = replace(references, hosts=_undeclared_hosts(references.runners, declarations))
         world = _World(self._reader.snapshot(graphs, references), declarations)
+        default = world.snapshot.default_graph
+        if default != DEFAULT_GRAPH and any(not (e.chunk.graph or e.defaults_graph) for e in entries):
+            # The tenant's settings name another default graph: read again, naming the one a chunk falls through to.
+            graphs = frozenset(_graph_of(entry, default) for entry in entries)
+            world = _World(self._reader.snapshot(graphs, references), declarations)
         snapshot = world.snapshot
         resolved = [self._resolve(entry, world, prefix) for entry in entries]
         _check_environments(resolved)
@@ -535,7 +540,7 @@ class ActivityHandler:
         urgency = chunk.urgency or entry.defaults_urgency or snapshot.default_urgency
         if not world.urgency_known(urgency):
             raise entry.refuse(("urgency",) if chunk.urgency else (), f"unresolved urgency reference {urgency}")
-        graph = _graph_of(entry)
+        graph = _graph_of(entry, snapshot.default_graph)
         if not world.graph_known(graph):
             raise entry.refuse(("graph",) if chunk.graph else (), f"unresolved graph reference {graph}")
         self._check_self(entry, world, project)
@@ -764,11 +769,12 @@ class ActivityHandler:
 
     def _check_hub_item(self, entry: _Entry, world: _World, item: HubItem | None) -> None:
         """Refuse a chunk whose graph, project, or urgency differs from what the hub minted for its hub item."""
-        graph = _graph_of(entry)
-        if graph != DEFAULT_GRAPH:
+        default = world.snapshot.default_graph
+        graph = _graph_of(entry, default)
+        if graph != default:
             raise entry.refuse(
                 ("graph",) if entry.chunk.graph else (),
-                f"the hub mints a hub item's chunk on graph {DEFAULT_GRAPH}, not {graph}",
+                f"the hub mints a hub item's chunk on graph {default}, not {graph}",
             )
         if item is None:
             return
@@ -1113,8 +1119,9 @@ def _undeclared_hosts(runners: frozenset[str], declarations: DeclarationView) ->
     return frozenset(key for key in hosts if declarations.resolve("host", key, {}) is None)
 
 
-def _graph_of(entry: _Entry) -> str:
-    return entry.chunk.graph or entry.defaults_graph or DEFAULT_GRAPH
+def _graph_of(entry: _Entry, default: str = DEFAULT_GRAPH) -> str:
+    """The graph ``entry``'s chunk is minted on: its own, its fixture's default, or the tenant's ``default``."""
+    return entry.chunk.graph or entry.defaults_graph or default
 
 
 def _project(entry: _Entry) -> str:
