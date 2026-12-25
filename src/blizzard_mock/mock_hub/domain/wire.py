@@ -830,3 +830,12 @@ class GardenProposalsPageView(BaseModel):
 
     proposals: list[GardenProposalView] = []
     next_cursor: str | None = None
+
+
+class SignInConfirmation(BaseModel):
+    """Mirrors the real hub's sign-in confirmation — the person's name, the built-in role a released runner reads
+    (``guest`` for a role the tenant defined), and the verbs they hold at the tenant, sorted."""
+
+    username: str
+    role: Literal["guest", "contributor", "admin"]
+    verbs: list[str]

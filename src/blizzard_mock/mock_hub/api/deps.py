@@ -526,6 +526,12 @@ class HostRunnerAddBody(MirroredWireBody):
     projects: list[str] | None = None
 
 
+class SignInConfirmBody(MirroredWireBody):
+    """Mirrors the real hub's sign-in confirm request field-for-field — the person a runner or host asks after."""
+
+    user_id: str
+
+
 class HostAddBody(MirroredWireBody):
     """Mirrors ``winter_fleet.wire.host.HostAddRequest`` field-for-field — stripped, and a blank name refused
     ``422``."""

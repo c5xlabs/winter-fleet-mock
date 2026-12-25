@@ -53,6 +53,9 @@ class HubLever(StrEnum):
     #: refusing every staging offer with a fixed message. Sticky until cleared; unarmed, no offer is refused.
     ARTIFACT_REFUSAL = "artifact_refusal"
     IDP_OFFERED = "idp_offered"
+    #: ``POST /api/fleet/sign-ins/confirm`` answers as ``payload`` scripts (``domain.sign_ins.SignInScript``) —
+    #: confirm, refuse the person, refuse the credential, answer late, stay silent, or lack the route.
+    SIGN_IN_ANSWER = "sign_in_answer"
     VERSION_REFUSED = "version_refused"
     LEGACY_CLAIM_REFUSALS = "legacy_claim_refusals"
     LEGACY_IDENTITY_REFUSALS = "legacy_identity_refusals"
@@ -92,6 +95,10 @@ CATALOG: dict[str, str] = {
     ),
     HubLever.IDP_OFFERED.value: (
         'GET /api/auth/jwks.json answers 200 {"keys": []}; an idp-disabled 404 while unarmed (sticky)'
+    ),
+    HubLever.SIGN_IN_ANSWER.value: (
+        "POST /api/fleet/sign-ins/confirm answers payload.answer: confirm, sign_in_ended, credential_revoked, "
+        "credential_retired, silent or absent; payload.ms answers late (sticky)"
     ),
     HubLever.FLEET_FLAGS.value: "GET /api/fleet/identity answers payload as its fleet_flags map (sticky, global)",
     HubLever.ARTIFACT_REFUSAL.value: (

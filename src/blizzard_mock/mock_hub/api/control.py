@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from blizzard_mock.levers import Lever, LeverParams
 from blizzard_mock.mock_hub.api.deps import (
@@ -36,6 +37,7 @@ from blizzard_mock.mock_hub.domain.service import (
     UnknownProjects,
     UnknownRunner,
 )
+from blizzard_mock.mock_hub.domain.sign_ins import SignInScript
 from blizzard_mock.mock_hub.domain.state import FIRST_TENANT_ID
 
 seed_router = APIRouter(prefix="/_seed", tags=["control"])
@@ -234,6 +236,11 @@ def arm_lever(
     valid = {k.value for k in HubLever}
     if kind not in valid:
         return {"error": f"unknown lever {kind!r}", "levers": sorted(valid)}
+    if kind == HubLever.SIGN_IN_ANSWER:
+        try:
+            SignInScript.model_validate(params.payload or {})
+        except ValidationError as exc:
+            return {"error": f"invalid {kind} payload", "detail": exc.errors(include_url=False, include_context=False)}
     lever = Lever(kind=kind, chunk_id=params.chunk_id, remaining=params.remaining, payload=params.payload)
     service.levers.arm(lever)
     return {"armed": lever.model_dump()}

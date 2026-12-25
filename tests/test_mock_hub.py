@@ -1372,6 +1372,7 @@ def test_lever_catalog_lists_all_levers(client: TestClient) -> None:
         "host_plane_absent",
         "fleet_flags",
         "idp_offered",
+        "sign_in_answer",
         "version_refused",
         "legacy_claim_refusals",
         "legacy_identity_refusals",
