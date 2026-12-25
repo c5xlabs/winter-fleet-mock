@@ -255,11 +255,31 @@ def test_running_lands_a_live_route_and_a_non_hub_transition() -> None:
         "lease_facts",
         "route_created",
         "transitions",
+        "step_starts",
     }
     transition = next(row for row in seed.rows if row.table == "transitions")
     assert transition.values["to_node_id"] == "nd_build"
+    [start] = [row for row in seed.rows if row.table == "step_starts"]
+    assert start.values["node_id"] == "nd_build"
+    assert start.values["entered_by"] == f"transition:{transition.values['transition_id']}"
+    assert start.values["started_at"] == transition.values["recorded_at"]
+    assert str(start.values["start_id"]).startswith("sst_")
+    assert start.values["ended_at"] is None and start.values["user_id"] is None
     assert not any(row.table == "route_released" for row in seed.rows)
     assert not any(row.table in ("chunk_stopped", "escalations", "questions", "chunk_pause_facts") for row in seed.rows)
+
+
+def test_running_at_a_gate_lands_no_step_start() -> None:
+    graph = GraphContext(
+        graph_id="gr_test",
+        entry_node_id="nd_build",
+        nodes={
+            "build": NodeRef(node_id="nd_build", executor="runner", judged_by="human"),
+            "deliver": NodeRef(node_id="nd_deliver", executor="hub"),
+        },
+    )
+    seed = compose_chunk(status="running", graph=graph, clock=FixedClock(_NOW), rng=random.Random(1))
+    assert "step_starts" not in _tables(seed.rows)
 
 
 def test_not_ready_lands_only_the_base_chunk_row() -> None:

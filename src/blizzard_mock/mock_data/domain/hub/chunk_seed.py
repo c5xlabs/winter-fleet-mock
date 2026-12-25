@@ -17,6 +17,7 @@ from blizzard_mock.mock_data.domain import ids
 from blizzard_mock.mock_data.domain.facts import FactRow
 from blizzard_mock.mock_data.domain.hub.graph_seed import BUILD_NODE_NAME, DELIVER_NODE_NAME, GraphContext
 from blizzard_mock.mock_data.domain.hub.lease_seed import compose_lease_rows
+from blizzard_mock.mock_data.domain.hub.step_start_seed import StepNode, compose_step_start
 
 STOPPED = "stopped"
 DONE = "done"
@@ -177,6 +178,17 @@ def compose_chunk(
             },
         )
 
+    def claimed() -> ChunkSeed:
+        """The chunk with the live step start its claim leaves, where one does."""
+        start = compose_step_start(
+            rows,
+            chunk_id=minted_chunk_id,
+            entry_node_id=graph.entry_node_id,
+            nodes={node.node_id: StepNode(node.executor, node.judged_by) for node in graph.nodes.values()},
+            start_id=lambda started: ids.mint(ids.STEP_START_PREFIX, clock, rng),
+        )
+        return ChunkSeed(chunk_id=minted_chunk_id, rows=rows if start is None else [*rows, start])
+
     def refuse_node() -> None:
         if node_name is not None:
             raise ChunkCompositionError(f"--status {status} mints no transition — --node has nothing to land on")
@@ -289,7 +301,7 @@ def compose_chunk(
             )
         rows.append(route_created(3))
         rows.append(transition(offset_seconds=4, to_node_id=node.node_id))
-        return ChunkSeed(chunk_id=minted_chunk_id, rows=rows)
+        return claimed()
 
     if status == RUNNING:
         rows.append(promoted())
@@ -303,7 +315,7 @@ def compose_chunk(
             )
         rows.append(route_created(3))
         rows.append(transition(offset_seconds=4, to_node_id=node.node_id))
-        return ChunkSeed(chunk_id=minted_chunk_id, rows=rows)
+        return claimed()
 
     if status == NOT_READY:
         refuse_node()

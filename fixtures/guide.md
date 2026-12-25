@@ -294,7 +294,8 @@ The forge keys a pull request by its chunk key and repository, so it never meets
 there: an apply stopped after the forge write finishes on the next run without a second pull request. A merged pull
 request is merged into the base branch by the forge's own merge; an open one is held with its checks pending, so the
 land node answers `pending` and polls in place until the node's `poll_timeout` (three hours on `bas-dwf`), then bounces
-it as `failure`.
+it as `failure`. In a repository that lands `park`, it answers `awaiting-merge` instead: a wait for a person's merge,
+which the poll timeout never charges.
 
 The apply then writes, for every open or merged pull request whatever its chunk's status, a `git_commit` artifact at the
 last runner visit before its land visit (unless a declared one names its repository and branch) and its `delivery-pr/`

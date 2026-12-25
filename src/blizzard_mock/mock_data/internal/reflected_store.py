@@ -83,6 +83,7 @@ from blizzard_mock.mock_data.domain.seeding import (
     assign_outbox_seqs,
     needs_fact_seq,
     needs_project,
+    omit_absent_optional,
     require_runner,
     resolve_project,
     resolve_tenant,
@@ -358,7 +359,8 @@ class ReflectedStore:
         meta = self._reflect()
         if RUNNER_IDENTITY_TABLE in meta.tables:
             raise ValueError("fixture records require a hub store, not a runner store")
-        check_drift(_snapshot(meta), rows)
+        schema = _snapshot(meta)
+        check_drift(schema, omit_absent_optional(rows, schema))
 
     def validate_runner_rows(self, rows: Sequence[FactRow]) -> None:
         """Preflight a runner store write's shape, stamped and sequenced as :meth:`write` does it, without a write
@@ -453,6 +455,9 @@ class ReflectedStore:
             return
         meta = self._reflect()
         schema = _snapshot(meta)
+        rows = omit_absent_optional(rows, schema)
+        if not rows:
+            return
         tenant_id = self._tenant_for(meta, {row.table for row in rows})
         project_id = self._resolve_project(meta) if needs_project(rows, schema) else None
         runner_id = self._runner_for(meta)

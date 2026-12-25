@@ -40,5 +40,6 @@ SCOPE_PREFIX = "scp"
 FINDING_PREFIX = "fin"
 FINDING_SET_PREFIX = "fins"
 WORK_ITEM_PREFIX = "wi"
+STEP_START_PREFIX = "sst"
 #: A fixture event: no hub concept, only the key its row's ``detail`` carries.
 EVENT_PREFIX = "evt"

@@ -351,6 +351,9 @@ CENSUS: dict[str, Callable[[World], bool]] = {
         for cause in ("retries-exhausted", "spend-cap", "forge-auth", "bounce-cap")
     },
     "delivery: open pull requests with checks pending": lambda w: len(_blocked_checks(w)) >= 2,
+    "delivery: an open pull request on a repository that parks": lambda w: any(
+        p["state"] == "open" for p in w.pulls["billing-service"]
+    ),
     "delivery: a merged pull request": lambda w: any(p["merged"] for pulls in w.pulls.values() for p in pulls),
     "delivery: two conflict bounces on one chunk": lambda w: any(
         _causes(c) == ["conflict", "conflict"] for c in w.chunks
