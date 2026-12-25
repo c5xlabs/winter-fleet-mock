@@ -498,6 +498,7 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
     # Scopes are the deployment's global vocabulary in the mock, held in no project.
     "ScopeView": ("ScopeView", frozenset({"project_id", "project_slug", "project_name"})),
     "ServedProjectView": ("ServedProjectView", frozenset()),
+    "SignInConfirmation": ("SignInConfirmResponse", frozenset()),
     "SubscriptionUsageView": ("SubscriptionUsageView", frozenset()),
     "SystemArtifactView": ("SystemArtifactView", frozenset()),
     "TranscriptSegmentAck": ("TranscriptSegmentAck", frozenset()),
@@ -539,6 +540,7 @@ _MIRRORED_BODIES: dict[str, tuple[str, frozenset[str]]] = {
     "RunnerDecliningBody": ("RunnerDeclining", frozenset()),
     "RunnerRegistrationBody": ("RunnerRegistrationRequest", frozenset()),
     "RunnerRetireBody": ("RunnerRetireRequest", frozenset()),
+    "SignInConfirmBody": ("SignInConfirmRequest", frozenset()),
     "RunnerSubscriptionDeclarationBody": ("RunnerSubscriptionDeclaration", frozenset()),
     "SidechainSegmentBody": ("SidechainSegmentView-Input", frozenset()),
     "ToolCallSegmentBody": ("ToolCallSegmentView", frozenset()),

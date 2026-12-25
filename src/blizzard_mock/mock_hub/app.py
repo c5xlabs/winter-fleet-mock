@@ -24,6 +24,7 @@ from blizzard_mock.mock_hub.api.routes import host_router as hub_host_router
 from blizzard_mock.mock_hub.api.routes import identity_router as hub_identity_router
 from blizzard_mock.mock_hub.api.routes import operator_router as hub_operator_router
 from blizzard_mock.mock_hub.api.routes import router as hub_router
+from blizzard_mock.mock_hub.api.sign_ins import sign_in_router
 from blizzard_mock.mock_hub.config import MockHubConfig
 from blizzard_mock.mock_hub.domain.capture import InMemoryCaptureStore
 from blizzard_mock.mock_hub.domain.levers import HubLever
@@ -85,6 +86,8 @@ def create_app(config: MockHubConfig | None = None, *, clock: Clock | None = Non
     # Ahead of the gated fleet router, so the identity route answers a refused token itself.
     app.include_router(hub_identity_router)
     app.include_router(hub_host_router)
+    # Ahead of the gated fleet router: a runner's or a host's credential reaches it.
+    app.include_router(sign_in_router)
     app.include_router(hub_fleet_router)
     app.include_router(hub_claim_router)
     app.include_router(hub_operator_router)
