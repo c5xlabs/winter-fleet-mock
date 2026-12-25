@@ -5849,6 +5849,9 @@ def test_me_lists_every_tenant_the_implicit_operator_may_enter_ordered_by_id(cli
         "tenants": [{"tenant_id": FIRST_TENANT_ID, "name": FIRST_TENANT_NAME, "role": "admin", "permissions": []}],
         "hub_admin": True,
         "public_url": None,
+        "grants": [],
+        "reach": {"tenant": [], "projects": {}},
+        "sign_in": False,
     }
 
     assert plain.post("/_seed/tenants", json={"name": "globex", "tenant_id": "ten_zzz"}).status_code == 201
