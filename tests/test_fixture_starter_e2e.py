@@ -193,7 +193,10 @@ def test_the_starter_world_holds_every_state_and_a_rerun_over_a_changed_env_repe
     tick(first.runner_url)
     tick(first.runner_url)
     time.sleep(HUB_POLL_SECONDS)
-    assert missing(world(target)) == []
+    polled = world(target)
+    assert missing(polled) == []
+    waits = [cast("dict[str, Any] | None", c.get("pending")) for c in polled.chunks]
+    assert any(w and w["kind"] == "awaiting-merge" for w in waits)  # the billing pull request, parked
     invariants(target, target.listening("runner"))
 
     auth = {"Authorization": "token mock-forge-token"}

@@ -22,3 +22,11 @@ issues:
     labels: [bug]
     author: dana
     body: "`GET /invoices/{id}.pdf` returns any invoice to any signed-in user."
+
+  - key: tax-rounding
+    repo: billing-service
+    title: Invoice tax rounds per line instead of per invoice
+    labels: [bug]
+    author: lee
+    body: |
+      Summing per-line rounded tax leaves multi-line invoices a cent or two off the total the tax authority expects.
