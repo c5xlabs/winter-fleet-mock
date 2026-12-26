@@ -27,6 +27,7 @@ from blizzard_mock.mock_hub.api.routes import router as hub_router
 from blizzard_mock.mock_hub.api.sign_ins import sign_in_router
 from blizzard_mock.mock_hub.config import MockHubConfig
 from blizzard_mock.mock_hub.domain.capture import InMemoryCaptureStore
+from blizzard_mock.mock_hub.domain.federation import SignInKeys
 from blizzard_mock.mock_hub.domain.levers import HubLever
 from blizzard_mock.mock_hub.domain.service import ChunkNotFound, MockHubService
 from blizzard_mock.mock_hub.internal.state_store import InMemoryHubState
@@ -41,6 +42,7 @@ def create_app(config: MockHubConfig | None = None, *, clock: Clock | None = Non
     levers = InMemoryLeverStore()
     captured = InMemoryCaptureStore()
     service = MockHubService(state, levers, the_clock)
+    sign_in_keys = SignInKeys()
 
     app = FastAPI(title="blizzard-mock hub", version="0.1.0")
     if isinstance(the_clock, ControlledClock):
@@ -48,10 +50,18 @@ def create_app(config: MockHubConfig | None = None, *, clock: Clock | None = Non
     app.state.service = service
     app.state.levers = levers
     app.state.captured = captured
+    app.state.sign_in_keys = sign_in_keys
+    app.state.clock = the_clock
 
     host_plane_absent = config is not None and config.host_plane_absent
     idp_offered = config is not None and config.idp_offered
-    app.add_middleware(HubLeverMiddleware, levers=levers, host_plane_absent=host_plane_absent, idp_offered=idp_offered)
+    app.add_middleware(
+        HubLeverMiddleware,
+        levers=levers,
+        host_plane_absent=host_plane_absent,
+        idp_offered=idp_offered,
+        sign_in_keys=sign_in_keys,
+    )
     app.add_middleware(RequestCaptureMiddleware, captured=captured)
 
     @app.exception_handler(DependencyRefusal)
