@@ -3015,6 +3015,7 @@ class MockHubService:
                 else [ProducesEntry(name=name) for name in node.produces],
                 retries_max=node.retries_max,
                 nudges=node.nudges,
+                acts_on_hub=node.acts_on_hub,
                 choices=[
                     EnvelopeChoice(name=c.name, description=c.description, requires_checks=c.requires_checks)
                     for c in node.choices
