@@ -69,6 +69,7 @@ class NodeConfig(BaseModel):
     produces: list[ProducesEntry] = Field(default_factory=list[ProducesEntry])
     retries_max: int | None = None
     nudges: int | None = None  # per-attempt resumes of an exit leaving `produces:` unmet
+    acts_on_hub: bool = False  # whether the node's agent acts on the hub
     choices: list[EnvelopeChoice] = Field(default_factory=list[EnvelopeChoice])
 
 
