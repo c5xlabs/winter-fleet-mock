@@ -188,11 +188,13 @@ class _RequeueNoted(BaseModel):
     chunk_id: str
     note: str | None = None
     at: object = None
+    by_user_id: str | None = None
 
 
 class _LocalPause(BaseModel):
     by: str = "operator"
     reason: str | None = None
+    by_user_id: str | None = None
 
 
 class _Event(BaseModel):

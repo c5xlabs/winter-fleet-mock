@@ -2067,6 +2067,18 @@ def test_requeue_note_requires_the_current_route_holder(client: TestClient) -> N
     assert _push_fact(client, "requeue.noted", {"chunk_id": chunk}, seq=4)["applied"] == [4]
 
 
+def test_the_reported_person_is_admitted_and_a_malformed_one_refused(client: TestClient) -> None:
+    chunk = _seed(client)
+    _claim_and_fence(client, chunk)
+    client.post("/api/fleet/runners", json={"runner_id": "r1", "workspace_id": "ws"})
+    named: dict[str, object] = {"by": "alice", "by_user_id": "usr_alice"}
+
+    assert _push_fact(client, "requeue.noted", {"chunk_id": chunk, "by_user_id": 7}, seq=2)["rejected"] == [2]
+    assert _push_fact(client, "requeue.noted", {"chunk_id": chunk, "by_user_id": "usr_alice"}, seq=3)["applied"] == [3]
+    assert _push_fact(client, "runner.locally_paused", named, seq=4)["applied"] == [4]
+    assert client.get("/api/fleet/runners/r1").json()["locally_paused_by"] == "alice"
+
+
 def test_events_usage_recorded_is_accepted(client: TestClient) -> None:
     chunk_id = _seed(client)
     _claim_and_fence(client, chunk_id)
