@@ -88,6 +88,17 @@ chunks:
       - {repo: toy-api, branch: feat/delivery-estimate, state: merged, at: -3h}
       - {repo: toy-web, branch: feat/delivery-estimate, state: open, checks: pending}
 
+  - key: tax-rounding
+    minted: -5h
+    work: [tax-rounding]
+    project: billing
+    status: delivering
+    node: deliver
+    runner: night-shift
+    pull_requests:                 # billing-service lands `park`: the open pull request waits on a person's merge
+      - {repo: billing-service, branch: fix/invoice-tax-rounding, state: open, checks: pending,
+         title: Round invoice tax once per invoice, body: {generate: {paragraphs: 1}}}
+
   - key: order-confirmation
     minted: -4h10m
     work: [order-confirmation]
