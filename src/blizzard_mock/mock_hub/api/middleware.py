@@ -4,7 +4,8 @@
 route-missing 404. Four more levers: ``unreachable``/``unreachable_transcripts`` answer
 503 (every route / the transcripts route alone); ``delay``/``delay_transcripts`` sleep first, scoped the same
 way. ``GET /api/auth/jwks.json`` answers an empty key set under ``idp_offered`` (or its startup switch), else the
-404 of a hub without sign-in, whose problem type alone tells a runner so. Exempt: control-plane/liveness.
+404 of a hub without sign-in, whose problem type alone tells a runner so; once a sign-in token was minted
+(``domain.federation``), the key set holds its key. Exempt: control-plane/liveness.
 ``RequestCaptureMiddleware`` records every ``/api/*`` request."""
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from starlette.types import ASGIApp
 
 from blizzard_mock.levers import ILeverStore
 from blizzard_mock.mock_hub.domain.capture import ICaptureStore
+from blizzard_mock.mock_hub.domain.federation import SignInKeys
 from blizzard_mock.mock_hub.domain.levers import HubLever
 
 HOST_PLANE_PREFIX = "/api/fleet/host"
@@ -64,9 +66,16 @@ class HubLeverMiddleware(BaseHTTPMiddleware):
     """Applies the transport-edge levers held in ``app.state.levers``."""
 
     def __init__(
-        self, app: ASGIApp, levers: ILeverStore, *, host_plane_absent: bool = False, idp_offered: bool = False
+        self,
+        app: ASGIApp,
+        levers: ILeverStore,
+        *,
+        host_plane_absent: bool = False,
+        idp_offered: bool = False,
+        sign_in_keys: SignInKeys | None = None,
     ) -> None:
         super().__init__(app)
+        self._sign_in_keys = sign_in_keys if sign_in_keys is not None else SignInKeys()
         self._levers = levers
         self._host_plane_absent = host_plane_absent
         self._idp_offered = idp_offered
@@ -107,7 +116,7 @@ class HubLeverMiddleware(BaseHTTPMiddleware):
 
         if path == JWKS_PATH and request.method == "GET":
             if self._idp_offered or self._levers.find(HubLever.IDP_OFFERED.value, None) is not None:
-                return JSONResponse(status_code=200, content={"keys": []})
+                return JSONResponse(status_code=200, content={"keys": self._sign_in_keys.jwks()})
             return JSONResponse(status_code=404, content=_IDP_DISABLED, media_type="application/problem+json")
 
         return await call_next(request)

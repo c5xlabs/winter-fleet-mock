@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
@@ -27,6 +27,7 @@ from blizzard_mock.mock_hub.api.deps import (
     get_service,
 )
 from blizzard_mock.mock_hub.domain.capture import ICaptureStore
+from blizzard_mock.mock_hub.domain.federation import SignInKeys, SignInTokenSpec
 from blizzard_mock.mock_hub.domain.levers import CATALOG, HubLever
 from blizzard_mock.mock_hub.domain.models import ChunkSpec, ScopeSpec, SystemArtifactSpec
 from blizzard_mock.mock_hub.domain.service import (
@@ -71,6 +72,14 @@ def seed_scope(spec: ScopeSpec, service: Annotated[MockHubService, Depends(get_s
     """Upsert one scope in the deployment's vocabulary — global, unlike ``/_seed/chunk``."""
     service.seed_scope(spec)
     return {"slug": spec.slug}
+
+
+@seed_router.post("/sign-in-token", status_code=201)
+def seed_sign_in_token(spec: SignInTokenSpec, request: Request) -> dict[str, str]:
+    """A sign-in token for ``spec.aud``, the runner or host id, as the hub's ``authorize`` would deliver it to that
+    client's callback — stamped by the mock's clock, its key published in the JWKS from now on."""
+    keys: SignInKeys = request.app.state.sign_in_keys
+    return {"token": keys.mint(spec, now=request.app.state.clock.now())}
 
 
 @seed_router.post("/reset")
