@@ -695,6 +695,38 @@ def test_a_hub_items_chunk_that_already_matches_is_recorded_and_any_other_is_unr
     assert [i.action for i in done.intentions] == ["unchanged"]
 
 
+@pytest.mark.parametrize(
+    ("stated", "minted", "differing"),
+    [
+        ("", "default", []),
+        ("", "lane", []),
+        (", graph: default", "default", []),
+        (", graph: default", "lane", ["graph"]),
+    ],
+)
+def test_a_rerun_compares_a_hub_items_chunk_on_the_graph_it_states_and_never_its_fixtures_default(
+    stated: str, minted: str, differing: list[str]
+) -> None:
+    entry = LedgerEntry("t", "chunk", "c", "hub", "ch_1", None, "done", NOW.isoformat())
+    reader = Reader(
+        world(
+            graphs={"default": structure(), "review-gated": structure()},
+            chunks={"c": entry},
+            held=frozenset({"ch_1"}),
+            hub_items=frozenset({"hi"}),
+            hub_item_chunks={"hi": "ch_1"},
+        )
+    )
+    reader.chunks = {"ch_1": held(graph=minted, work=(("hub", "7"),), promoted=False)}
+    result = plan(fixture(f"  - {{key: c, work: [hi], status: not_ready{stated}}}\n"), reader)
+    assert [d.field for d in result.differences] == differing
+    assert [i.action for i in result.intentions] == ["unreconciled" if differing else "unchanged"]
+
+
+def test_a_held_chunk_on_an_issue_is_compared_on_its_fixtures_default_graph() -> None:
+    assert [d.field for d in comparing(READY, held(graph="lane")).differences] == ["graph"]
+
+
 def test_a_hub_items_chunk_the_store_no_longer_holds_is_refused() -> None:
     state = None
     entry = LedgerEntry("t", "chunk", "c", "hub", "ch_1", None, "done", NOW.isoformat())

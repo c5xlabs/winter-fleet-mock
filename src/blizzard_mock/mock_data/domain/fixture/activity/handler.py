@@ -953,9 +953,11 @@ class ActivityHandler:
         ``foreign`` says the hub minted the declared hub item another chunk than this one."""
         entry = item.entry
         chunk = entry.chunk
+        # The hub minted a hub item's chunk on the default graph of that day, which the fixture's default never decides.
+        on_hub_item = any(ref.kind == "hub_item" for ref in item.work)
         declared = Declared(
             chunk,
-            chunk.graph or entry.defaults_graph,
+            chunk.graph or (None if on_hub_item else entry.defaults_graph),
             chunk.project or entry.defaults_project,
             chunk.urgency or entry.defaults_urgency,
             [
