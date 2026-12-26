@@ -525,6 +525,18 @@ def test_driver_absorbs_a_dependency_unmet_claim_denial(stack: tuple[TestClient,
     assert "prerequisite_chunk_id" not in claim["response"]
 
 
+def test_a_claim_waiting_for_a_person_is_refused_in_the_dependency_type(stack: tuple[TestClient, TestClient]) -> None:
+    """The ``person_left`` lever refuses the claim until cleared, and is no fault of the peek's: nothing marks it."""
+    hub, runner = stack
+    chunk_id = _seed(hub)
+    hub.post("/_levers/person_left", json={"chunk_id": chunk_id})
+
+    claim = _claim(runner, chunk_id)
+
+    assert (claim["claimed"], claim["status"], claim["refusal"]) == (False, 409, "dependency")
+    assert claim["response"]["title"] == "Claim denied: waiting for a person"
+
+
 @pytest.mark.parametrize(
     ("body", "media"),
     [

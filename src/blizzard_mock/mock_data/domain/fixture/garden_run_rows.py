@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Literal
 
 from blizzard_mock.clock import FixedClock
+from blizzard_mock.mock_data.domain.hub.accountable_seed import accountable_row
 
 from ..facts import FactRow
 from ..hub.artifact_seed import ASSET, compose_artifact
@@ -175,6 +176,7 @@ def run_rows(run: RunPlacement, entries: Sequence[DeltaEntry]) -> list[FactRow]:
                 "urgency_id": run.urgency_id,
             },
         ),
+        accountable_row(chunk_id, at=at, project_id=run.project_id),
         FactRow("chunk_work_refs", {"chunk_id": chunk_id, "source": HUB_SOURCE, "ref": ref}),
         FactRow(
             "work_items",

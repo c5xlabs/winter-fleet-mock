@@ -96,6 +96,7 @@ EventKind = Literal[
     "egress-config-rejected",
     "egress-cursor-reset",
     "forge-status-source-skipped",
+    "start-unattributed",
 ]
 
 EVENT_LOG_SEVERITY: dict[EventKind, EventSeverity] = {
@@ -136,4 +137,5 @@ EVENT_LOG_SEVERITY: dict[EventKind, EventSeverity] = {
     "egress-config-rejected": "warning",
     "egress-cursor-reset": "info",
     "forge-status-source-skipped": "warning",
+    "start-unattributed": "warning",
 }

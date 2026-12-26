@@ -62,6 +62,9 @@ DEFAULT_PROJECT_SLUG = "default"
 #: The column every project-owned table carries; a required one is stamped with the tenant's project.
 PROJECT_COLUMN = "project_id"
 
+#: The person each chunk and cadence answers to; its nullable project is null only for a record of the tenant's.
+ACCOUNTABLE_FACTS_TABLE = "accountable_facts"
+
 #: A runner's served-projects declaration: a JSON list of ``{entry, project_id}`` pairs on its
 #: registration row, what the runner declared and the project each entry resolved to.
 RUNNER_REGISTRATIONS_TABLE = "runner_registrations"
@@ -308,7 +311,10 @@ def served_declaration(project_id: str) -> str:
 def _needs_project_id(row: FactRow, table: ReflectedTable) -> bool:
     column = table.columns.get(PROJECT_COLUMN)
     return (
-        row.table != PROJECTS_TABLE and column is not None and column.is_required and PROJECT_COLUMN not in row.values
+        row.table != PROJECTS_TABLE
+        and column is not None
+        and (column.is_required or row.table == ACCOUNTABLE_FACTS_TABLE)
+        and PROJECT_COLUMN not in row.values
     )
 
 
@@ -384,7 +390,7 @@ def stamp_rows(
 
 #: The hub tables a newer release adds whose rows a seed omits from a store migrated to a release before them, so one
 #: composition seeds every hub release an upgrade is rehearsed from. Any other table a row names must exist.
-RELEASE_OPTIONAL_TABLES: frozenset[str] = frozenset({"step_starts"})
+RELEASE_OPTIONAL_TABLES: frozenset[str] = frozenset({ACCOUNTABLE_FACTS_TABLE, "step_starts"})
 
 
 def omit_absent_optional(rows: Sequence[FactRow], schema: Mapping[str, ReflectedTable]) -> list[FactRow]:

@@ -50,7 +50,7 @@ def tables(rows: list[FactRow]) -> set[str]:
 
 def test_a_not_ready_chunk_is_a_row_and_its_work_ref_and_a_ready_one_is_promoted_too() -> None:
     rows = compose("  - {key: a, work: [i1], status: not_ready}\n  - {key: b, work: [i2], status: ready}\n")
-    assert tables(rows) == {"chunks", "chunk_work_refs", "chunk_promoted"}
+    assert tables(rows) == {"accountable_facts", "chunks", "chunk_work_refs", "chunk_promoted"}
     [first, second] = table(rows, "chunks")
     assert (first["chunk_id"], first["graph_id"], first["project_id"], first["urgency_id"]) == (
         "ch_a",
@@ -64,6 +64,10 @@ def test_a_not_ready_chunk_is_a_row_and_its_work_ref_and_a_ready_one_is_promoted
         {"chunk_id": "ch_b", "source": "src", "ref": "2"},
     ]
     assert [row["chunk_id"] for row in table(rows, "chunk_promoted")] == ["ch_b"]
+    assert [
+        (row["subject_kind"], row["subject_id"], row["project_id"], row["user_id"])
+        for row in table(rows, "accountable_facts")
+    ] == [("chunk", "ch_a", "pj", "operator"), ("chunk", "ch_b", "pj", "operator")]
 
 
 def test_a_running_chunk_holds_a_lease_its_epoch_owner_and_a_live_route_with_a_token() -> None:
