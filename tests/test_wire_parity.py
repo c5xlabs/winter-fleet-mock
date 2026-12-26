@@ -432,6 +432,7 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
                 "neighborhood",
                 "no_code_repos",
                 "open_prs",
+                "operator_completed_at",
                 "pause",
                 "pending",
                 "repository_targets",
@@ -441,6 +442,7 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
                 "resolutions",
                 "restarts",
                 "runner_requeues",
+                "stopped_at",
                 "usage",
             }
         ),
