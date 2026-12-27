@@ -522,6 +522,7 @@ _UNSCHEMAED = {"RouteClaimConflict"}
 _MIRRORED_BODIES: dict[str, tuple[str, frozenset[str]]] = {
     "ActiveDormantReleaseBody": ("ActiveDormantReleaseRequest", frozenset()),
     "ArtifactCheckBody": ("ArtifactCheckRequest", frozenset()),
+    "ChunkPauseBody": ("FleetChunkPauseRequest", frozenset()),
     "ClaimedRepositoryTargetBody": ("ClaimedRepositoryTarget", frozenset()),
     "CompletionBody": ("CompletionSubmission", frozenset()),
     "PlanRequest": ("PlanRequest", frozenset()),
