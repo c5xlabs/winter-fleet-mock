@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, Response
 from blizzard_mock.mock_hub.api.deps import (
     ActiveDormantReleaseBody,
     ArtifactCheckBody,
+    ChunkPauseBody,
     CompletionBody,
     DecisionBody,
     HostAddBody,
@@ -632,7 +633,12 @@ def get_chunk(
 
 
 @fleet_router.post("/chunks/{chunk_id}/pause", status_code=202, dependencies=[Depends(require_runner_chunk)])
-def pause_chunk(chunk_id: str, request: Request, service: Annotated[MockHubService, Depends(get_service)]) -> object:
+def pause_chunk(
+    chunk_id: str,
+    request: Request,
+    service: Annotated[MockHubService, Depends(get_service)],
+    _body: ChunkPauseBody | None = None,
+) -> object:
     try:
         return service.pause_chunk(chunk_id)
     except ChunkNotFound as exc:
@@ -644,7 +650,12 @@ def pause_chunk(chunk_id: str, request: Request, service: Annotated[MockHubServi
 
 
 @fleet_router.post("/chunks/{chunk_id}/resume", status_code=202, dependencies=[Depends(require_runner_chunk)])
-def resume_chunk(chunk_id: str, request: Request, service: Annotated[MockHubService, Depends(get_service)]) -> object:
+def resume_chunk(
+    chunk_id: str,
+    request: Request,
+    service: Annotated[MockHubService, Depends(get_service)],
+    _body: ChunkPauseBody | None = None,
+) -> object:
     try:
         return service.resume_chunk(chunk_id)
     except ChunkNotFound as exc:

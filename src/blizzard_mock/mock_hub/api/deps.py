@@ -240,6 +240,10 @@ class ArtifactCheckBody(MirroredWireBody):
     content: str
 
 
+class ChunkPauseBody(MirroredWireBody):
+    by_user_id: str | None = None
+
+
 class PlanRequest(MirroredWireBody):
     route_token: str = Field(repr=False, min_length=1)
     lease_id: str = Field(min_length=1)

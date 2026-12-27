@@ -715,6 +715,19 @@ def test_pause_resume_keep_route_and_missing_chunk_refusals() -> None:
         assert legacy.json() == {"detail": missing.json()["detail"]}
 
 
+@pytest.mark.parametrize("body", [None, {}, {"by_user_id": None}, {"by_user_id": "usr_alice"}])
+def test_pause_and_resume_take_the_optional_person(body: dict[str, object] | None) -> None:
+    client = TestClient(create_app())
+    token = client.post("/api/runners", json={"name": "runner"}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    chunk = client.post("/_seed/chunk", json={"entry": "b", "nodes": {"b": {"executor": "hub"}}}).json()["chunk_id"]
+    for verb, status in (("pause", "paused"), ("resume", "ready")):
+        answered = client.post(f"/api/fleet/chunks/{chunk}/{verb}", headers=headers, json=body)
+        assert (answered.status_code, answered.json()["status"]) == (202, status)
+    malformed = client.post(f"/api/fleet/chunks/{chunk}/pause", headers=headers, json={"by_user_id": 7})
+    assert malformed.status_code == 422
+
+
 def test_pause_needs_human_and_resume_seeded_paused() -> None:
     client = TestClient(create_app())
     token = client.post("/api/runners", json={"name": "runner"}).json()["token"]
