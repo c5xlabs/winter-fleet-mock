@@ -1360,7 +1360,8 @@
             "egress-write-recovered",
             "egress-config-rejected",
             "egress-cursor-reset",
-            "forge-status-source-skipped"
+            "forge-status-source-skipped",
+            "start-unattributed"
           ],
           "title": "Kind",
           "type": "string"

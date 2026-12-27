@@ -15,6 +15,7 @@ from random import Random
 from blizzard_mock.clock import Clock
 from blizzard_mock.mock_data.domain import ids
 from blizzard_mock.mock_data.domain.facts import FactRow
+from blizzard_mock.mock_data.domain.hub.accountable_seed import accountable_row
 from blizzard_mock.mock_data.domain.hub.graph_seed import BUILD_NODE_NAME, DELIVER_NODE_NAME, GraphContext
 from blizzard_mock.mock_data.domain.hub.lease_seed import compose_lease_rows
 from blizzard_mock.mock_data.domain.hub.step_start_seed import StepNode, compose_step_start
@@ -127,6 +128,7 @@ def compose_chunk(
             },
         )
     ]
+    rows.append(accountable_row(minted_chunk_id, at=now))
     rows.extend(
         FactRow(table="chunk_work_refs", values={"chunk_id": minted_chunk_id, "source": source, "ref": ref})
         for source, ref in work_refs

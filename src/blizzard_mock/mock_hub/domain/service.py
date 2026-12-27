@@ -603,6 +603,15 @@ class DependencyUnmet(Exception):
         self.prerequisite_chunk_id = prerequisite_chunk_id
 
 
+class PersonHasLeft(Exception):
+    """The person the chunk answers to left the tenant, as the ``person_left`` lever has it."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "chunk waits for a person to take it over: the one it answers to is not a member of the tenant"
+        )
+
+
 class ClaimRunnerLeverRefusal(Exception):
     def __init__(self, *, kind: str, runner_id: str, detail: str) -> None:
         super().__init__(detail)
@@ -935,6 +944,10 @@ class MockHubService:
         if blocked is not None:
             self._levers.consume(blocked)
             raise DependencyUnmet(str(blocked.payload.get("prerequisite_chunk_id", "unknown")))
+        left = self._levers.find(HubLever.PERSON_LEFT.value, chunk_id)
+        if left is not None:
+            self._levers.consume(left)
+            raise PersonHasLeft
         if chunk.project_id not in self._served_project_ids(registration):
             raise ClaimIncompatible(
                 runner_id, reason=CLAIM_DENIED_PROJECT, detail=self._unserved_detail(chunk.project_id)

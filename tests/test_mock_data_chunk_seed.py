@@ -75,7 +75,7 @@ def _compose(
 
 def test_stopped_lands_only_chunk_stopped_beyond_the_base_row() -> None:
     seed = _compose("stopped")
-    assert _tables(seed.rows) == {"chunks", "chunk_promoted", "chunk_stopped"}
+    assert _tables(seed.rows) == {"accountable_facts", "chunks", "chunk_promoted", "chunk_stopped"}
 
 
 def test_done_lands_a_two_hop_terminal_path() -> None:
@@ -83,7 +83,14 @@ def test_done_lands_a_two_hop_terminal_path() -> None:
     ``deliver``->the reserved terminal — sharing one epoch, so the chunk carries
     two selectable node-steps rather than one."""
     seed = _compose("done")
-    assert _tables(seed.rows) == {"chunks", "chunk_promoted", "epoch_owners", "lease_facts", "transitions"}
+    assert _tables(seed.rows) == {
+        "accountable_facts",
+        "chunks",
+        "chunk_promoted",
+        "epoch_owners",
+        "lease_facts",
+        "transitions",
+    }
     transitions = sorted(
         (row for row in seed.rows if row.table == "transitions"),
         key=lambda r: cast(datetime, r.values["recorded_at"]),
@@ -188,7 +195,7 @@ def test_transition_reason_against_reflected_store(has_reason: bool) -> None:
 
 def test_needs_human_lands_an_escalation_and_no_route_or_terminal() -> None:
     seed = _compose("needs_human")
-    assert _tables(seed.rows) == {"chunks", "chunk_promoted", "transitions", "escalations"}
+    assert _tables(seed.rows) == {"accountable_facts", "chunks", "chunk_promoted", "transitions", "escalations"}
     transition = next(row for row in seed.rows if row.table == "transitions")
     assert transition.values["to_node_id"] != "done"
 
@@ -220,13 +227,13 @@ def test_an_escalation_cause_off_needs_human_is_refused() -> None:
 
 def test_waiting_on_human_lands_an_open_question() -> None:
     seed = _compose("waiting_on_human")
-    assert _tables(seed.rows) == {"chunks", "chunk_promoted", "transitions", "questions"}
+    assert _tables(seed.rows) == {"accountable_facts", "chunks", "chunk_promoted", "transitions", "questions"}
     assert not any(row.table == "escalations" for row in seed.rows)
 
 
 def test_paused_lands_a_pause_fact_reading_paused() -> None:
     seed = _compose("paused")
-    assert _tables(seed.rows) == {"chunks", "chunk_promoted", "transitions", "chunk_pause_facts"}
+    assert _tables(seed.rows) == {"accountable_facts", "chunks", "chunk_promoted", "transitions", "chunk_pause_facts"}
     pause = next(row for row in seed.rows if row.table == "chunk_pause_facts")
     assert pause.values["paused"] is True
 
@@ -234,6 +241,7 @@ def test_paused_lands_a_pause_fact_reading_paused() -> None:
 def test_delivering_lands_a_transition_into_the_hub_node() -> None:
     seed = _compose("delivering")
     assert _tables(seed.rows) == {
+        "accountable_facts",
         "chunks",
         "chunk_promoted",
         "epoch_owners",
@@ -249,6 +257,7 @@ def test_delivering_lands_a_transition_into_the_hub_node() -> None:
 def test_running_lands_a_live_route_and_a_non_hub_transition() -> None:
     seed = _compose("running")
     assert _tables(seed.rows) == {
+        "accountable_facts",
         "chunks",
         "chunk_promoted",
         "epoch_owners",
@@ -282,14 +291,14 @@ def test_running_at_a_gate_lands_no_step_start() -> None:
     assert "step_starts" not in _tables(seed.rows)
 
 
-def test_not_ready_lands_only_the_base_chunk_row() -> None:
+def test_not_ready_lands_only_the_chunk_and_its_person() -> None:
     seed = _compose("not_ready")
-    assert _tables(seed.rows) == {"chunks"}
+    assert _tables(seed.rows) == {"accountable_facts", "chunks"}
 
 
 def test_ready_lands_promoted_and_nothing_that_outranks_it() -> None:
     seed = _compose("ready")
-    assert _tables(seed.rows) == {"chunks", "chunk_promoted"}
+    assert _tables(seed.rows) == {"accountable_facts", "chunks", "chunk_promoted"}
 
 
 # --- work refs ---------------------------------------------------------------

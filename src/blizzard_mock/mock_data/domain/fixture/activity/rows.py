@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 
 from blizzard_mock.clock import FixedClock
 from blizzard_mock.ids import mint
+from blizzard_mock.mock_data.domain.hub.accountable_seed import accountable_row
 
 from ...facts import FactRow
 from ...hub.artifact_seed import ASSET, compose_artifact
@@ -304,6 +305,7 @@ def compose_chunk_rows(
                 },
             )
         )
+        rows.append(accountable_row(chunk_id, at=at, project_id=placement.project_id))
         rows += [
             FactRow("chunk_work_refs", {"chunk_id": chunk_id, "source": source, "ref": ref})
             for source, ref in placement.refs

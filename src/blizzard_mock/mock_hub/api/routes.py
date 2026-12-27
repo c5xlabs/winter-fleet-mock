@@ -70,6 +70,7 @@ from blizzard_mock.mock_hub.domain.service import (
     MockHubService,
     NoAnsweredProposal,
     NoRunContext,
+    PersonHasLeft,
     PinnedGraphMissing,
     QuestionNotFound,
     RekeyNotHolder,
@@ -369,6 +370,15 @@ def claim_route(
                 "prerequisite_chunk_id": exc.prerequisite_chunk_id,
                 "detail": "chunk depends on an unmet prerequisite",
             },
+        )
+    except PersonHasLeft as exc:
+        return _claim_refusal(
+            service,
+            body.chunk_id,
+            409,
+            "claim-dependency",
+            "Claim denied: waiting for a person",
+            {"chunk_id": body.chunk_id, "detail": str(exc)},
         )
     except ClaimIncompatible as exc:
         return _claim_refusal(
