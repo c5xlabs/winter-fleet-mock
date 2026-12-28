@@ -94,7 +94,7 @@ CATALOG: dict[str, str] = {
         "POST /routes denies the claim citing payload.prerequisite_chunk_id as the unmet dependency (sticky)"
     ),
     HubLever.PERSON_LEFT.value: (
-        "POST /routes refuses the claim as waiting for a person, in the unmet dependency's type; the peek offers it"
+        "Refuse claims and withhold the next runner step: release ordinary routes or hold across shell steps"
     ),
     HubLever.HOST_PLANE_ABSENT.value: (
         "every /api/fleet/host route 404s as a missing route — a hub from before hosts (sticky)"

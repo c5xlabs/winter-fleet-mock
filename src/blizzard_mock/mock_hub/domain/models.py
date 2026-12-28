@@ -116,6 +116,7 @@ class ApplyOutcome(StrEnum):
     """Mirrors ``winter_fleet.foundation.node_steps.ApplyOutcome`` (value-identical)."""
 
     NEXT = "next"
+    MIGRATED = "migrated"
     HUB_NODE_TAKEN = "hub_node_taken"
     PARKED_AT_GATE = "parked_at_gate"
     DONE = "done"
@@ -572,6 +573,7 @@ class ChunkState(BaseModel):
     #: Accepted response JSON by source visit, in acceptance order. Replays must never
     #: borrow a later visit's destination, epoch or carried evidence.
     applied: dict[str, str] = Field(default_factory=dict[str, str])
+    awaiting_person: bool = False
     #: Retries exhausted (``escalation.recorded``) — surfaced
     #: read-only via ``ChunkDetail.escalation``.
     escalation: EscalationState | None = None

@@ -1507,6 +1507,13 @@ class MockHubService:
         chunk = self._require(chunk_id)
         self._check_pinned_graph(chunk_id)
         chunk.refuse_envelope()
+        if chunk.awaiting_person:
+            left = self._levers.find(HubLever.PERSON_LEFT.value, chunk_id)
+            if left is not None:
+                self._levers.consume(left)
+                raise PersonHasLeft
+            chunk.awaiting_person = False
+            self._state.put_chunk(chunk)
         if chunk.has_shell and (not self._shell_supported(chunk) or runner_id != chunk.route_runner_id):
             raise ClaimIncompatible(runner_id or "unknown")
         node_id = chunk.current_node_id or chunk.entry
@@ -2965,6 +2972,19 @@ class MockHubService:
             chunk.status = ChunkStatus.DONE
             return ApplyResponse(outcome=ApplyOutcome.HUB_NODE_TAKEN, detail="hub node took over")
         chunk.status = ChunkStatus.RUNNING
+        left = self._levers.find(HubLever.PERSON_LEFT.value, chunk.chunk_id)
+        if left is not None:
+            self._levers.consume(left)
+            if chunk.is_shell(target) or chunk.is_shell(chunk.history[-1].from_node_id):
+                chunk.awaiting_person = True
+                return ApplyResponse(outcome=ApplyOutcome.NEXT)
+            chunk.claimed = False
+            chunk.route_runner_id = None
+            chunk.route_workspace_id = None
+            chunk.route_environment_ids = []
+            chunk.live_route_token = None
+            chunk.status = ChunkStatus.READY
+            return ApplyResponse(outcome=ApplyOutcome.MIGRATED)
         return ApplyResponse(
             outcome=ApplyOutcome.NEXT,
             next_envelope=self._envelope(chunk, target, epoch=chunk.latest_epoch),
