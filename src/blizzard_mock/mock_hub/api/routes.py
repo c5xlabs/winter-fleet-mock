@@ -684,6 +684,10 @@ def get_envelope(
 ) -> object:
     try:
         return service.envelope(chunk_id, runner_id=runner_id)
+    except PersonHasLeft as exc:
+        return _resource_refusal(
+            service, request, chunk_id, 409, "person-left", "Waiting for a person", {"detail": str(exc)}
+        )
     except ClaimIncompatible as exc:
         return _incompatible_holder(service, request, chunk_id, exc)
     except ChunkNotFound as exc:

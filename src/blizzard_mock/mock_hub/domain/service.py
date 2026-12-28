@@ -45,6 +45,7 @@ from blizzard_mock.mock_hub.domain.models import (
     Executor,
     GardenFindingSpec,
     GardenProposalSpec,
+    JudgedBy,
     NodeSpec,
     QuestionState,
     ReleaseNotHolder,
@@ -1507,6 +1508,13 @@ class MockHubService:
         chunk = self._require(chunk_id)
         self._check_pinned_graph(chunk_id)
         chunk.refuse_envelope()
+        if chunk.awaiting_person:
+            left = self._levers.find(HubLever.PERSON_LEFT.value, chunk_id)
+            if left is not None:
+                self._levers.consume(left)
+                raise PersonHasLeft
+            chunk.awaiting_person = False
+            self._state.put_chunk(chunk)
         if chunk.has_shell and (not self._shell_supported(chunk) or runner_id != chunk.route_runner_id):
             raise ClaimIncompatible(runner_id or "unknown")
         node_id = chunk.current_node_id or chunk.entry
@@ -1898,7 +1906,7 @@ class MockHubService:
                 reason=_normalize_transition_reason(reason, truncated=reason_truncated),
             )
         )
-        response = self._advance(chunk, target)
+        response = self._advance(chunk, target, from_node_id)
         chunk.applied[key] = response.model_dump_json()
         self._state.put_chunk(chunk)
         return response
@@ -2952,7 +2960,7 @@ class MockHubService:
             **(self._project_fields(chunk.project_id) if chunk is not None else _NO_PROJECT),
         )
 
-    def _advance(self, chunk: ChunkState, target: str) -> ApplyResponse:
+    def _advance(self, chunk: ChunkState, target: str, source: str) -> ApplyResponse:
         if target == TERMINAL:
             chunk.current_visit_open_decision = False
             chunk.status = ChunkStatus.DONE
@@ -2964,7 +2972,24 @@ class MockHubService:
         if node.executor is Executor.HUB:
             chunk.status = ChunkStatus.DONE
             return ApplyResponse(outcome=ApplyOutcome.HUB_NODE_TAKEN, detail="hub node took over")
+        if node.judged_by is JudgedBy.HUMAN:
+            chunk.current_visit_open_decision = True
+            chunk.status = ChunkStatus.NEEDS_HUMAN
+            return ApplyResponse(outcome=ApplyOutcome.PARKED_AT_GATE, detail="parked at gate")
         chunk.status = ChunkStatus.RUNNING
+        left = self._levers.find(HubLever.PERSON_LEFT.value, chunk.chunk_id)
+        if left is not None:
+            self._levers.consume(left)
+            if chunk.is_shell(target) or chunk.is_shell(source):
+                chunk.awaiting_person = True
+                return ApplyResponse(outcome=ApplyOutcome.NEXT)
+            chunk.claimed = False
+            chunk.route_runner_id = None
+            chunk.route_workspace_id = None
+            chunk.route_environment_ids = []
+            chunk.live_route_token = None
+            chunk.status = ChunkStatus.READY
+            return ApplyResponse(outcome=ApplyOutcome.MIGRATED)
         return ApplyResponse(
             outcome=ApplyOutcome.NEXT,
             next_envelope=self._envelope(chunk, target, epoch=chunk.latest_epoch),

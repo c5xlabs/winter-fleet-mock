@@ -651,7 +651,7 @@ class MockRunnerService:
             held.from_node_id = nxt.get("node", {}).get("node_id", held.from_node_id)
             held.epoch = int(nxt.get("epoch", 0)) + 1
             self._report_lease(held, shell=nxt.get("node", {}).get("mode") == "shell")
-        elif held.lease_id and body.get("outcome") in ("failure", "parked_at_gate"):
+        elif body.get("outcome") == "next" or (held.lease_id and body.get("outcome") in ("failure", "parked_at_gate")):
             return
         else:
             self._held.pop(chunk_id, None)  # hub-node / done / failure — the tenure is over
