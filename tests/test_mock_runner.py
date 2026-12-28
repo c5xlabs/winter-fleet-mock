@@ -525,6 +525,28 @@ def test_driver_absorbs_a_dependency_unmet_claim_denial(stack: tuple[TestClient,
     assert "prerequisite_chunk_id" not in claim["response"]
 
 
+@pytest.mark.parametrize("person_left", [False, True])
+def test_human_review_parks_on_the_claimed_route(stack: tuple[TestClient, TestClient], person_left: bool) -> None:
+    hub, runner = stack
+    build = {"prompt": "Build", "choices": [{"name": "pass", "to": "review"}]}
+    review = {"judged_by": "human", "choices": [{"name": "approve", "to": "done"}]}
+    graph = {"entry": "build", "nodes": {"build": build, "review": review}}
+    chunk = hub.post("/_seed/chunk", json=graph).json()["chunk_id"]
+    assert _claim(runner, chunk)["claimed"]
+    if person_left:
+        hub.post("/_levers/person_left", json={"chunk_id": chunk}).raise_for_status()
+
+    result = runner.post("/_drive/complete", json={"chunk_id": chunk, "choice": "pass"}).json()["response"]
+
+    assert result["outcome"] == "parked_at_gate"
+    assert result.get("next_envelope") is None
+    service = cast("MockHubService", cast(FastAPI, hub.app).state.service)
+    state = service.state.get_chunk(chunk)
+    assert state is not None and state.current_node_id == "review"
+    assert state.current_visit_open_decision and state.status == "needs_human"
+    assert state.claimed and state.route_runner_id == "runner-mock"
+
+
 @pytest.mark.parametrize("shell", [False, True])
 def test_person_leaves_during_build(stack: tuple[TestClient, TestClient], shell: bool) -> None:
     hub, runner = stack

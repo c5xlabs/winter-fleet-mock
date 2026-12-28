@@ -45,6 +45,7 @@ from blizzard_mock.mock_hub.domain.models import (
     Executor,
     GardenFindingSpec,
     GardenProposalSpec,
+    JudgedBy,
     NodeSpec,
     QuestionState,
     ReleaseNotHolder,
@@ -2971,6 +2972,10 @@ class MockHubService:
         if node.executor is Executor.HUB:
             chunk.status = ChunkStatus.DONE
             return ApplyResponse(outcome=ApplyOutcome.HUB_NODE_TAKEN, detail="hub node took over")
+        if node.judged_by is JudgedBy.HUMAN:
+            chunk.current_visit_open_decision = True
+            chunk.status = ChunkStatus.NEEDS_HUMAN
+            return ApplyResponse(outcome=ApplyOutcome.PARKED_AT_GATE, detail="parked at gate")
         chunk.status = ChunkStatus.RUNNING
         left = self._levers.find(HubLever.PERSON_LEFT.value, chunk.chunk_id)
         if left is not None:
