@@ -413,6 +413,8 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
         frozenset(
             {
                 "awaiting_external_merge",
+                "accountable",
+                "accountable_history",
                 "blocked",
                 "bounces",
                 "cost",
