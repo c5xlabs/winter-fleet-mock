@@ -1905,7 +1905,7 @@ class MockHubService:
                 reason=_normalize_transition_reason(reason, truncated=reason_truncated),
             )
         )
-        response = self._advance(chunk, target)
+        response = self._advance(chunk, target, from_node_id)
         chunk.applied[key] = response.model_dump_json()
         self._state.put_chunk(chunk)
         return response
@@ -2959,7 +2959,7 @@ class MockHubService:
             **(self._project_fields(chunk.project_id) if chunk is not None else _NO_PROJECT),
         )
 
-    def _advance(self, chunk: ChunkState, target: str) -> ApplyResponse:
+    def _advance(self, chunk: ChunkState, target: str, source: str) -> ApplyResponse:
         if target == TERMINAL:
             chunk.current_visit_open_decision = False
             chunk.status = ChunkStatus.DONE
@@ -2975,7 +2975,7 @@ class MockHubService:
         left = self._levers.find(HubLever.PERSON_LEFT.value, chunk.chunk_id)
         if left is not None:
             self._levers.consume(left)
-            if chunk.is_shell(target) or chunk.is_shell(chunk.history[-1].from_node_id):
+            if chunk.is_shell(target) or chunk.is_shell(source):
                 chunk.awaiting_person = True
                 return ApplyResponse(outcome=ApplyOutcome.NEXT)
             chunk.claimed = False

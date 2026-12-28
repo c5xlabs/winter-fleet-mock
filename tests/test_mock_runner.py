@@ -529,7 +529,8 @@ def test_driver_absorbs_a_dependency_unmet_claim_denial(stack: tuple[TestClient,
 def test_person_leaves_during_build(stack: tuple[TestClient, TestClient], shell: bool) -> None:
     hub, runner = stack
     review = {"mode": "shell", "checks": [], "choices": [{"name": "pass", "to": "done"}]}
-    graph = {"entry": "build", "nodes": {"build": _SPEC["nodes"]["build"], "review": review}} if shell else _SPEC
+    build = {"prompt": "Build", "choices": [{"name": "pass", "to": "review"}]}
+    graph = {"entry": "build", "nodes": {"build": build, "review": review}} if shell else _SPEC
     chunk = hub.post("/_seed/chunk", json=graph).json()["chunk_id"]
     runner.post("/_drive/register", json={"shell_checks": True, "capabilities": _DEFAULT_CAPABILITY})
     assert runner.post("/_drive/claim", json={"chunk_id": chunk, "shell_checks": True}).json()["claimed"]
