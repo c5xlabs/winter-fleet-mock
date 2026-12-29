@@ -578,6 +578,7 @@ class ChunkState(BaseModel):
     #: borrow a later visit's destination, epoch or carried evidence.
     applied: dict[str, str] = Field(default_factory=dict[str, str])
     awaiting_person: bool = False
+    awaiting_runner: bool = False
     #: Retries exhausted (``escalation.recorded``) — surfaced
     #: read-only via ``ChunkDetail.escalation``.
     escalation: EscalationState | None = None
