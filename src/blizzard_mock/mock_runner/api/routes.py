@@ -88,6 +88,7 @@ def drive_register(
         capabilities=body.capabilities,
         subscriptions=body.subscriptions,
         declining=body.declining,
+        features=body.features,
         shell_checks=body.shell_checks,
         mark=body.mark,
     )

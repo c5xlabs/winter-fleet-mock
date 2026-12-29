@@ -25,6 +25,7 @@ class IHubGateway(Protocol):
         subscriptions: list[dict[str, Any]] | None = None,
         declining: list[dict[str, Any]] | None = None,
         version: str | None = None,
+        features: list[str] | None = None,
         shell_checks: bool | None = None,
         mark: Any = None,
     ) -> tuple[int, dict[str, Any]]:

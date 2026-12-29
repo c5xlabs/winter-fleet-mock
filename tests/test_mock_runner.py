@@ -94,6 +94,38 @@ def _held(runner: TestClient, chunk_id: str) -> Held | None:
 # --- happy path -------------------------------------------------------------
 
 
+@pytest.mark.parametrize("run_as", ["person", "identity", "builder"])
+@pytest.mark.parametrize("acts_on_hub", [True, False])
+def test_hub_access_uses_latest_registration_and_whole_graph(
+    stack: tuple[TestClient, TestClient], run_as: str, acts_on_hub: bool
+) -> None:
+    hub, runner = stack
+    graph = {
+        "run_as": run_as,
+        "entry": "prepare",
+        "nodes": {
+            "prepare": {"executor": "runner", "choices": [{"name": "next", "to": "review"}]},
+            "review": {"executor": "runner", "acts_on_hub": acts_on_hub},
+        },
+    }
+    chunk = hub.post("/_seed/chunk", json=graph).json()["chunk_id"]
+    snapshot = {"capabilities": _DEFAULT_CAPABILITY}
+    enabled = {**snapshot, "features": ["other", "hub-access"]}
+    assert bool(runner.post("/_drive/peek").json()["response"]["entries"]) == (not acts_on_hub or run_as == "builder")
+    for registration in (enabled, {**snapshot, "features": ["other"]}, enabled, snapshot):
+        assert runner.post("/_drive/register", json=registration).json()["status"] in (200, 201)
+        entries = runner.post("/_drive/peek-matched", json=snapshot).json()["response"]["entries"]
+        if acts_on_hub and run_as != "builder" and registration != enabled:
+            assert not entries
+            denied = runner.post("/_drive/claim", json={"chunk_id": chunk}).json()
+            assert denied["status"] == 409 and denied["response"]["reason"] == "capability"
+        else:
+            assert entries[0]["chunk_id"] == chunk
+    if acts_on_hub and run_as != "builder":
+        runner.post("/_drive/register", json=enabled).raise_for_status()
+    assert runner.post("/_drive/claim", json={"chunk_id": chunk}).json()["claimed"]
+
+
 def test_shell_only_peek_still_matches_reachable_agents(stack: tuple[TestClient, TestClient]) -> None:
     hub, runner = stack
     agent = _seed(hub)

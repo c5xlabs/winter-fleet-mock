@@ -95,6 +95,7 @@ class InMemoryHubState:
         redirect_uris: tuple[str, ...] = (),
         env_capacity: int | None = None,
         capabilities: tuple[RunnerCapability, ...] = (),
+        features: tuple[str, ...] = (),
         shell_checks: bool = False,
         declared_subscriptions: tuple[DeclaredSubscription, ...] | None = None,
         gates: tuple[str, ...] = (),
@@ -118,6 +119,7 @@ class InMemoryHubState:
         row.redirect_uris = redirect_uris
         row.env_capacity = env_capacity
         row.capabilities = capabilities
+        row.features = features
         row.shell_checks = shell_checks
         row.declared_subscriptions = declared_subscriptions
         row.gates = gates

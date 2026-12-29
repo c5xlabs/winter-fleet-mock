@@ -1072,6 +1072,7 @@ def register_runner(
     try:
         return service.register(
             runner_id,
+            features=tuple(body.features),
             shell_checks=body.shell_checks,
             name=body.name,
             workspace_id=body.workspace_id,
