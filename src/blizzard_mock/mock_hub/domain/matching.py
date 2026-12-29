@@ -102,6 +102,10 @@ def _lineage_satisfied(chunk: ChunkState, node_id: str, capabilities: Sequence[R
     return False
 
 
+def requires_hub_access(chunk: ChunkState) -> bool:
+    return chunk.run_as != "builder" and any(node.acts_on_hub for node in chunk.nodes.values())
+
+
 def capability_ineligible(
     chunk: ChunkState,
     node_id: str,
@@ -113,11 +117,7 @@ def capability_ineligible(
     """Whether ``capabilities`` cannot work ``chunk`` from ``node_id`` — the mock's own
     mirror of ``winter_fleet.hub.domain.operations.queue._capability_ineligible``. Asserting no
     capabilities is valid only for opted-in shell work without reachable agents."""
-    if (
-        chunk.run_as != "builder"
-        and "hub-access" not in features
-        and any(node.acts_on_hub for node in chunk.nodes.values())
-    ):
+    if "hub-access" not in features and requires_hub_access(chunk):
         return True
     if not shell_checks and chunk.has_shell:
         return True

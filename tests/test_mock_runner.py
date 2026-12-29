@@ -111,6 +111,7 @@ def test_hub_access_uses_latest_registration_and_whole_graph(
     chunk = hub.post("/_seed/chunk", json=graph).json()["chunk_id"]
     snapshot = {"capabilities": _DEFAULT_CAPABILITY}
     enabled = {**snapshot, "features": ["other", "hub-access"]}
+    assert bool(runner.post("/_drive/peek").json()["response"]["entries"]) == (not acts_on_hub or run_as == "builder")
     for registration in (enabled, {**snapshot, "features": ["other"]}, enabled, snapshot):
         assert runner.post("/_drive/register", json=registration).json()["status"] in (200, 201)
         entries = runner.post("/_drive/peek-matched", json=snapshot).json()["response"]["entries"]

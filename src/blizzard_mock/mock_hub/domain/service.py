@@ -822,7 +822,9 @@ class MockHubService:
                 **self._project_fields(c.project_id),
             )
             for i, c in enumerate(ready)
-            if not c.has_shell and (project_id is None or c.project_id == project_id)
+            if not c.has_shell
+            and not matching.requires_hub_access(c)
+            and (project_id is None or c.project_id == project_id)
         ]
         return QueuePeekResponse(entries=entries)
 
