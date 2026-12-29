@@ -1014,15 +1014,20 @@ class MockHubService:
         if answer not in ("granted", "no-hub-access", "person-left", "route-lost"):
             return "flag-off"
         chunk = self._state.get_chunk(chunk_id)
-        if chunk is None or not chunk.claimed:
+        if chunk is None or not chunk.claimed or chunk.route_id is None:
             return "route-lost"
         if chunk.route_runner_id != runner_id or chunk.live_route_token != route_token:
             return "route-lost"
         if answer != "granted":
             return str(answer)
+        grant = (chunk.route_id, len(chunk.history))
+        if renew and chunk.hub_access_grant != grant:
+            return "no-hub-access"
         expires_at = (self._clock.now() + timedelta(minutes=15)).isoformat()
         if renew:
             return {"expires_at": expires_at}
+        chunk.hub_access_grant = grant
+        self._state.put_chunk(chunk)
         return {
             "token": "wfw_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49)),
             "tenant_id": self._added(runner_id).tenant_id,

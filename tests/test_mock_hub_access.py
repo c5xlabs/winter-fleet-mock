@@ -31,6 +31,9 @@ def test_issue_reissue_and_renew_after_lapse() -> None:
     path = f"/api/fleet/chunks/{chunk}/hub-access"
     client.post("/_levers/hub_access", json={"chunk_id": chunk, "payload": {"answer": "granted"}})
     body = {"route_token": route}
+    premature = client.post(f"{path}/renewals", json=body)
+    assert premature.status_code == 404
+    assert premature.json()["type"] == "urn:blizzard:problem:no-hub-access"
     issued = client.post(path, json=body).json()
     assert re.fullmatch(r"wfw_[a-zA-Z0-9]{49}", issued["token"])
     assert issued["tenant_id"] == client.get("/api/fleet/identity").json()["tenant_id"]
