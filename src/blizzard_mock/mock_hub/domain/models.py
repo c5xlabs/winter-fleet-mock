@@ -572,6 +572,8 @@ class ChunkState(BaseModel):
     #: folded into the token string so a re-key never repeats.
     route_token_rekey_count: int = 0
     live_route_token: str | None = None
+    #: Route and transition count at issuance; re-keying does not start a new visit.
+    hub_access_grant: tuple[str, int] | None = None
     #: Accepted response JSON by source visit, in acceptance order. Replays must never
     #: borrow a later visit's destination, epoch or carried evidence.
     applied: dict[str, str] = Field(default_factory=dict[str, str])

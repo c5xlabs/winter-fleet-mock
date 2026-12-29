@@ -21,6 +21,7 @@ from blizzard_mock.mock_hub.api.deps import (
     HostFactBatchBody,
     HostReportBody,
     HostRunnerAddBody,
+    HubAccessBody,
     IncompleteBindingReleaseBody,
     MarkIconUploadBody,
     MarkReportBody,
@@ -676,6 +677,47 @@ def get_chunk_statuses(
     """The runner tick's slim batch status read — repeatable ``chunk_id``; an unknown id
     is omitted, never a 404."""
     return service.chunk_statuses(chunk_id, runner_id=runner_id)
+
+
+_ACCESS_PROBLEMS = {
+    "flag-off": (404, "Not available yet", "not available yet: it is behind the flag agent-access, which is off"),
+    "no-hub-access": (404, "No hub access", "The visit has no hub access."),
+    "person-left": (409, "Waiting for a person", "The visit has no live start."),
+    "route-lost": (409, "Route lost", "The runner no longer holds this route."),
+}
+
+
+@fleet_router.post("/chunks/{chunk_id}/hub-access")
+@fleet_router.post("/chunks/{chunk_id}/hub-access/renewals")
+def hub_access(
+    chunk_id: str,
+    body: HubAccessBody,
+    request: Request,
+    runner_id: Principal,
+    service: Annotated[MockHubService, Depends(get_service)],
+) -> object:
+    result = service.hub_access(
+        chunk_id,
+        runner_id=runner_id,
+        route_token=body.route_token,
+        hub_url=str(request.base_url).rstrip("/"),
+        renew=request.url.path.endswith("/renewals"),
+    )
+    if not isinstance(result, str):
+        return result
+    status, title, detail = _ACCESS_PROBLEMS[result]
+    return JSONResponse(
+        status_code=status,
+        media_type="application/problem+json",
+        content={
+            "type": f"urn:blizzard:problem:{result}",
+            "title": title,
+            "detail": detail,
+            "instance": request.url.path,
+            "status": status,
+            **({"flag": "agent-access"} if result == "flag-off" else {}),
+        },
+    )
 
 
 @fleet_router.get("/chunks/{chunk_id}/envelope", dependencies=[Depends(require_runner_chunk)])

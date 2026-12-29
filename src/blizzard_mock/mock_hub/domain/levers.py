@@ -46,6 +46,7 @@ class HubLever(StrEnum):
     #: ``POST /routes`` denies the claim as waiting for a person, in the unmet dependency's problem type — sticky until
     #: cleared. The peek still offers the chunk, as it does when the person leaves after the peek.
     PERSON_LEFT = "person_left"
+    HUB_ACCESS = "hub_access"
     #: Every route under ``/api/fleet/host`` answers a route-missing 404 — a hub from before
     #: hosts existed. Every other route, ``POST /api/hosts`` included, is unaffected.
     HOST_PLANE_ABSENT = "host_plane_absent"
@@ -77,6 +78,10 @@ class HubLever(StrEnum):
 
 
 CATALOG: dict[str, str] = {
+    HubLever.HUB_ACCESS.value: (
+        "Issue or renew step access: payload.answer = granted, no-hub-access, person-left or route-lost; "
+        "unarmed answers flag-off"
+    ),
     HubLever.DELAY.value: "delay a response by payload.ms milliseconds",
     HubLever.DROP_ACK.value: "apply the completion but drop the ack (503); re-apply is idempotent (D-090)",
     HubLever.CONFLICTING_FACT.value: "GET chunk reports a route held by payload.runner_id (conflicting fact)",
