@@ -1008,6 +1008,8 @@ class MockHubService:
         self, chunk_id: str, *, runner_id: str, route_token: str, hub_url: str, renew: bool
     ) -> dict[str, str] | str:
         """Script the visit's answer, but require a real held route for a grant."""
+        if not self._fleet_flags().get("agent-access"):
+            return "flag-off"
         lever = self._levers.find(HubLever.HUB_ACCESS, chunk_id)
         if lever is None:
             return "flag-off"

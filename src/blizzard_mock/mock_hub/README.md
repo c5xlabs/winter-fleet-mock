@@ -63,7 +63,8 @@ is missing, unknown, or revoked — tokenless calls are refused, never served. A
 from it is refused **403** like an unregistered runner's. Registration only updates a runner already added; the name
 comes from the body, and a blank one keeps the held name. `GET /_captured` omits step bearer authorization headers.
 
-With the `hub_access` lever set to `granted`, the route holder can request a 15-minute step token. `GET /api/me`
+With `agent-access` on and `hub_access` set to `granted`, the route holder can request a 15-minute step token.
+With the flag off, issuance and renewal return `404 flag-off`. `GET /api/me`
 with that bearer returns `agent:<chunk_id>` in the issuing tenant while `agent-access` is on. A foreign tenant in
 either header spelling clears the selected role. With the flag off or a superseded, expired or unknown step token,
 the request returns `401 step-ended`. Renewal extends the current token while the route and visit still match.

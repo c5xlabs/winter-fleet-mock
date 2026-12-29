@@ -11,6 +11,7 @@ from blizzard_mock.mock_hub.app import create_app
 
 
 def _claim(client: TestClient) -> tuple[str, str]:
+    client.post("/_levers/fleet_flags", json={"payload": {"agent-access": True}}).raise_for_status()
     runner = client.post("/api/runners", json={"name": "owner"}).json()
     client.headers["Authorization"] = f"Bearer {runner['token']}"
     client.post(
@@ -40,8 +41,6 @@ def test_issue_reissue_and_renew_after_lapse() -> None:
     assert issued["hub_url"] == "http://testserver"
     assert datetime.fromisoformat(issued["expires_at"]) == now + timedelta(minutes=15)
     first = {"Authorization": f"Bearer {issued['token']}"}
-    assert client.get("/api/me", headers=first).status_code == 401
-    client.post("/_levers/fleet_flags", json={"payload": {"agent-access": True}}).raise_for_status()
     identity = client.get("/api/me", headers=first).json()
     assert identity["user_id"] == f"agent:{chunk}"
     assert not identity["hub_admin"]
@@ -62,12 +61,15 @@ def test_issue_reissue_and_renew_after_lapse() -> None:
     assert client.get("/api/me", headers=first).status_code == 401
     client.post("/_levers/fleet_flags", json={"payload": {"agent-access": False}}).raise_for_status()
     assert client.get("/api/me", headers=current).status_code == 401
+    for endpoint in (path, f"{path}/renewals"):
+        disabled = client.post(endpoint, json=body)
+        assert disabled.status_code == 404
+        assert disabled.json()["type"] == "urn:blizzard:problem:flag-off"
 
 
 def test_step_role_requires_both_tenant_spellings_to_agree_with_the_grant() -> None:
     client = TestClient(create_app())
     chunk, route = _claim(client)
-    client.post("/_levers/fleet_flags", json={"payload": {"agent-access": True}}).raise_for_status()
     client.post("/_levers/hub_access", json={"chunk_id": chunk, "payload": {"answer": "granted"}})
     grant = client.post(f"/api/fleet/chunks/{chunk}/hub-access", json={"route_token": route}).json()
     client.headers["Authorization"] = f"Bearer {grant['token']}"
