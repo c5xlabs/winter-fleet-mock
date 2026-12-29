@@ -5601,6 +5601,8 @@ def test_chunk_detail_of_a_chunk_routed_to_the_reserved_terminal_is_done(client:
     detail = client.get(f"/api/fleet/chunks/{chunk_id}").json()
 
     assert (detail["status"], detail["current_node_id"]) == ("done", "done")
+    assert detail["route"] is not None
+    assert detail["detachable"] is False
     assert _affordances(detail) == {
         "pausable": False,
         "status_if_paused": "done",
