@@ -6,6 +6,7 @@ each turn-level helper ends its turn with the corpus's error shape."""
 from __future__ import annotations
 
 import ast
+import json
 import os
 import signal
 import subprocess
@@ -713,3 +714,39 @@ def test_a_turn_runs_the_script_its_prompt_holds_past_the_runners_preamble() -> 
     tagged = "prose\n<behavior-script>\n  text('A')\n</behavior-script>\nmore prose"
     assert program(tagged) == "text('A')"
     assert program("text('WHOLE')") == "text('WHOLE')"
+
+
+def test_location_mcp_is_called_only_for_available_tools(tmp_path: Path, start_service: Starter) -> None:
+    service = _started(start_service, tmp_path)
+    directory = _repo(tmp_path)
+    server = tmp_path / "server.py"
+    server.write_text("""import json,sys,os
+for line in sys.stdin:
+    message=json.loads(line)
+    if 'id' not in message: continue
+    result={}
+    if message['method']=='tools/call':
+        result={'content':[{'text':os.environ['PREFIX']+message['params']['arguments']['value']}]}
+    print(json.dumps({'jsonrpc':'2.0','result':result,'id':message['id']}),flush=True)
+""")
+    config = {
+        "type": "local",
+        "command": [sys.executable, str(server)],
+        "codemode": False,
+        "environment": {"PREFIX": "reply:"},
+    }
+    (directory / "opencode.json").write_text(json.dumps({"mcp": {"winter": config}}))
+    rules = [
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "winter_winter", "resource": "*", "effect": "allow"},
+    ]
+    service.open_session("ses_tools", directory, rules)
+    for value in ("first", "again"):
+        script = f"""assert shell('touch bad').status=='withheld'
+assert read('secret').status=='withheld'
+assert subagent('pass').status=='withheld'
+assert tool('unknown').status=='withheld'
+text(tool('winter_winter',{{'value':'{value}'}}).output)"""
+        messages = _turn(service, "ses_tools", script)
+        assert _texts(_assistants(messages)[-1]) == ["reply:" + value]
+    assert not (directory / "bad").exists()
