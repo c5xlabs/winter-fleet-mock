@@ -724,7 +724,14 @@ def test_worker_can_script_a_winter_tool_without_a_server(tmp_path: Path, start_
 
 
 def test_location_mcp_is_called_only_for_available_tools(tmp_path: Path, start_service: Starter) -> None:
-    service = _started(start_service, tmp_path)
+    # Resolve through any tool-manager shim before isolating HOME and PATH.
+    node_dir = tmp_path / "tools"
+    node_dir.mkdir()
+    (node_dir / "node").symlink_to(
+        subprocess.check_output(["node", "-p", "process.execPath"], cwd=tmp_path, text=True).strip()
+    )
+    service = start_service(_engine(tmp_path), extra_env={**_FENCE, "PATH": f"{node_dir}:/usr/bin:/bin"})
+    assert service.cli("service", "start").returncode == 0
     directory = _repo(tmp_path)
     plugin = directory / ".opencode/plugins/winter.js"
     plugin.parent.mkdir(parents=True)
