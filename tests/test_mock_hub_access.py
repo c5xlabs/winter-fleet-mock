@@ -39,10 +39,22 @@ def test_issue_reissue_and_renew_after_lapse() -> None:
     assert issued["tenant_id"] == client.get("/api/fleet/identity").json()["tenant_id"]
     assert issued["hub_url"] == "http://testserver"
     assert datetime.fromisoformat(issued["expires_at"]) == now + timedelta(minutes=15)
-    assert client.post(path, json=body).json()["token"] != issued["token"]
+    first = {"Authorization": f"Bearer {issued['token']}"}
+    identity = client.get("/api/me", headers=first).json()
+    assert identity["user_id"] == f"agent:{chunk}"
+    assert not identity["hub_admin"]
+    assert [t["tenant_id"] for t in identity["tenants"]] == [issued["tenant_id"]]
+    assert issued["token"] not in client.get("/_captured").text
+    replacement = client.post(path, json=body).json()["token"]
+    current = {"Authorization": f"Bearer {replacement}"}
+    assert client.get("/api/me", headers=first).status_code == 401
+    assert client.get("/api/me", headers=current).status_code == 200
     clock.tick(960)
+    assert client.get("/api/me", headers=current).status_code == 401
     renewed = client.post(f"{path}/renewals", json=body)
     assert renewed.json() == {"expires_at": (now + timedelta(minutes=31)).isoformat()}
+    assert client.get("/api/me", headers=current).json()["user_id"] == identity["user_id"]
+    assert client.get("/api/me", headers=first).status_code == 401
 
 
 @pytest.mark.parametrize("suffix", ["", "/renewals"])

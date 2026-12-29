@@ -19,6 +19,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp
 
 from blizzard_mock.levers import ILeverStore
+from blizzard_mock.mock_hub.api.deps import presented_bearer
 from blizzard_mock.mock_hub.domain.capture import ICaptureStore
 from blizzard_mock.mock_hub.domain.federation import SignInKeys
 from blizzard_mock.mock_hub.domain.levers import HubLever
@@ -147,7 +148,10 @@ class RequestCaptureMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
         if path.startswith("/api/") and not any(path.startswith(prefix) for prefix in _CAPTURE_EXEMPT_PREFIXES):
+            headers = dict(request.headers)
+            if (presented_bearer(request) or "").startswith("wfw_"):
+                del headers["authorization"]
             self._captured.record(
-                method=request.method, path=path, headers=dict(request.headers), body=_json_body(await request.body())
+                method=request.method, path=path, headers=headers, body=_json_body(await request.body())
             )
         return await call_next(request)

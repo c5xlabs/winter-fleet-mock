@@ -8,6 +8,7 @@ the mock's own control vocabulary: a scripted graph an agent seeds.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -525,6 +526,14 @@ class ShellReport(BaseModel):
     produced_at: str
 
 
+class StepGrant(BaseModel):
+    route_id: str
+    transition_count: int
+    tenant_id: str
+    digest: str = Field(repr=False)
+    expires_at: datetime
+
+
 class ChunkState(BaseModel):
     """The mock hub's mutable per-chunk state (facts collapsed to a small machine)."""
 
@@ -573,7 +582,8 @@ class ChunkState(BaseModel):
     route_token_rekey_count: int = 0
     live_route_token: str | None = None
     #: Route and transition count at issuance; re-keying does not start a new visit.
-    hub_access_grant: tuple[str, int] | None = None
+    hub_access_grant: StepGrant | None = None
+
     #: Accepted response JSON by source visit, in acceptance order. Replays must never
     #: borrow a later visit's destination, epoch or carried evidence.
     applied: dict[str, str] = Field(default_factory=dict[str, str])
@@ -583,6 +593,14 @@ class ChunkState(BaseModel):
     escalation: EscalationState | None = None
     #: Every release the holding runner made of this chunk, oldest first.
     releases: list[ReleaseRecord] = Field(default_factory=list[ReleaseRecord])
+
+    def visit_grant(self) -> StepGrant | None:
+        grant = self.hub_access_grant
+        if not self.claimed or self.ended or grant is None:
+            return None
+        if grant.route_id != self.route_id or grant.transition_count != len(self.history):
+            return None
+        return grant
 
     @property
     def has_shell(self) -> bool:

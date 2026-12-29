@@ -61,7 +61,11 @@ except the identity read resolves the `Authorization: Bearer` token before its h
 is missing, unknown, or revoked — tokenless calls are refused, never served. A runner added but not yet registered is
 *never connected*: it may call in, but it holds no workspace binding, its own-runner read answers **409**, and a claim
 from it is refused **403** like an unregistered runner's. Registration only updates a runner already added; the name
-comes from the body, and a blank one keeps the held name. Every received header is still recorded (`GET /_captured`).
+comes from the body, and a blank one keeps the held name. `GET /_captured` omits step bearer authorization headers.
+
+With the `hub_access` lever set to `granted`, the route holder can request a 15-minute step token. `GET /api/me`
+with that bearer returns `agent:<chunk_id>` in the issuing tenant. A superseded, expired or unknown step token
+returns 401. Renewal extends the current token, even after expiry, while the route and visit still match.
 
 The hub holds a tenant registry. It starts with one tenant, `default`, under the pinned id
 `ten_00000000000000000000000000`, and a scenario seeds more (`POST /_seed/tenants`). A runner is added in exactly one

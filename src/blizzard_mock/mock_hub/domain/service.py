@@ -7,6 +7,7 @@ are consulted here; transport-edge levers live in the middleware.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import re
@@ -54,6 +55,7 @@ from blizzard_mock.mock_hub.domain.models import (
     RoutineProposalState,
     ScopeSpec,
     ShellReport,
+    StepGrant,
     SystemArtifactSpec,
     TransitionRecord,
     WorkRefSpec,
@@ -1020,20 +1022,49 @@ class MockHubService:
             return "route-lost"
         if answer != "granted":
             return str(answer)
-        grant = (chunk.route_id, len(chunk.history))
-        if renew and chunk.hub_access_grant != grant:
-            return "no-hub-access"
-        expires_at = (self._clock.now() + timedelta(minutes=15)).isoformat()
+        expires_at = self._clock.now() + timedelta(minutes=15)
         if renew:
-            return {"expires_at": expires_at}
-        chunk.hub_access_grant = grant
+            grant = chunk.visit_grant()
+            if grant is None:
+                return "no-hub-access"
+            grant.expires_at = expires_at
+            self._state.put_chunk(chunk)
+            return {"expires_at": expires_at.isoformat()}
+        token = "wfw_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49))
+        tenant_id = self._added(runner_id).tenant_id
+        chunk.hub_access_grant = StepGrant(
+            route_id=chunk.route_id,
+            transition_count=len(chunk.history),
+            tenant_id=tenant_id,
+            digest=hashlib.sha256(token.encode()).hexdigest(),
+            expires_at=expires_at,
+        )
         self._state.put_chunk(chunk)
         return {
-            "token": "wfw_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49)),
-            "tenant_id": self._added(runner_id).tenant_id,
+            "token": token,
+            "tenant_id": tenant_id,
             "hub_url": hub_url,
-            "expires_at": expires_at,
+            "expires_at": expires_at.isoformat(),
         }
+
+    def step_identity(self, token: str, named: str | None) -> MeView | None:
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        for chunk in self._state.list_chunks():
+            grant = chunk.visit_grant()
+            if grant is None or not secrets.compare_digest(grant.digest, digest):
+                continue
+            if self._clock.now() >= grant.expires_at:
+                return None
+            tenant = self._tenant(grant.tenant_id)
+            agent = f"agent:{chunk.chunk_id}"
+            return MeView(
+                user_id=agent,
+                username=agent,
+                display_name=agent,
+                role="pending" if not named or named == tenant.tenant_id else None,
+                tenants=[MeTenantView(tenant_id=tenant.tenant_id, name=tenant.name, role="pending")],
+            )
+        return None
 
     def rekey_route_token(
         self, chunk_id: str, *, runner_id: str, expected_route_id: str | None = None
