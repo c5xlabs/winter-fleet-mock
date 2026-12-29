@@ -1381,16 +1381,18 @@ def me(request: Request, service: Annotated[MockHubService, Depends(get_service)
     member of every tenant. A header naming no tenant resolves none here, never a 404."""
     token = presented_bearer(request)
     if token is not None and token.startswith("wfw_"):
-        agent = service.step_identity(token, named_tenant(request))
+        agent = service.step_identity(
+            token, current=request.headers.get("X-Winter-Tenant"), legacy=named_tenant(request)
+        )
         if agent is None:
             return _resource_refusal(
                 service,
                 request,
                 None,
                 401,
-                "authentication-required",
-                "Authentication required",
-                {"detail": "not authenticated"},
+                "step-ended",
+                "Step ended",
+                {"detail": "step-ended"},
             )
         return agent
     return service.me(named_tenant(request))

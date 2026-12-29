@@ -40,6 +40,8 @@ def test_issue_reissue_and_renew_after_lapse() -> None:
     assert issued["hub_url"] == "http://testserver"
     assert datetime.fromisoformat(issued["expires_at"]) == now + timedelta(minutes=15)
     first = {"Authorization": f"Bearer {issued['token']}"}
+    assert client.get("/api/me", headers=first).status_code == 401
+    client.post("/_levers/fleet_flags", json={"payload": {"agent-access": True}}).raise_for_status()
     identity = client.get("/api/me", headers=first).json()
     assert identity["user_id"] == f"agent:{chunk}"
     assert not identity["hub_admin"]
@@ -50,11 +52,30 @@ def test_issue_reissue_and_renew_after_lapse() -> None:
     assert client.get("/api/me", headers=first).status_code == 401
     assert client.get("/api/me", headers=current).status_code == 200
     clock.tick(960)
-    assert client.get("/api/me", headers=current).status_code == 401
+    expired = client.get("/api/me", headers=current)
+    assert expired.status_code == 401
+    assert expired.json()["type"] == "urn:blizzard:problem:step-ended"
+    assert expired.json()["detail"] == "step-ended"
     renewed = client.post(f"{path}/renewals", json=body)
     assert renewed.json() == {"expires_at": (now + timedelta(minutes=31)).isoformat()}
     assert client.get("/api/me", headers=current).json()["user_id"] == identity["user_id"]
     assert client.get("/api/me", headers=first).status_code == 401
+    client.post("/_levers/fleet_flags", json={"payload": {"agent-access": False}}).raise_for_status()
+    assert client.get("/api/me", headers=current).status_code == 401
+
+
+def test_step_role_requires_both_tenant_spellings_to_agree_with_the_grant() -> None:
+    client = TestClient(create_app())
+    chunk, route = _claim(client)
+    client.post("/_levers/fleet_flags", json={"payload": {"agent-access": True}}).raise_for_status()
+    client.post("/_levers/hub_access", json={"chunk_id": chunk, "payload": {"answer": "granted"}})
+    grant = client.post(f"/api/fleet/chunks/{chunk}/hub-access", json={"route_token": route}).json()
+    client.headers["Authorization"] = f"Bearer {grant['token']}"
+    for current, other in (("X-Winter-Tenant", "X-Blizzard-Tenant"), ("X-Blizzard-Tenant", "X-Winter-Tenant")):
+        assert client.get("/api/me", headers={current: grant["tenant_id"]}).json()["role"] == "pending"
+        assert client.get("/api/me", headers={current: "foreign"}).json()["role"] is None
+        headers = {current: grant["tenant_id"], other: "foreign"}
+        assert client.get("/api/me", headers=headers).json()["role"] is None
 
 
 @pytest.mark.parametrize("suffix", ["", "/renewals"])

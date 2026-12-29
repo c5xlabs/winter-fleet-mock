@@ -1047,7 +1047,9 @@ class MockHubService:
             "expires_at": expires_at.isoformat(),
         }
 
-    def step_identity(self, token: str, named: str | None) -> MeView | None:
+    def step_identity(self, token: str, *, current: str | None, legacy: str | None) -> MeView | None:
+        if not self._fleet_flags().get("agent-access"):
+            return None
         digest = hashlib.sha256(token.encode()).hexdigest()
         for chunk in self._state.list_chunks():
             grant = chunk.visit_grant()
@@ -1061,7 +1063,7 @@ class MockHubService:
                 user_id=agent,
                 username=agent,
                 display_name=agent,
-                role="pending" if not named or named == tenant.tenant_id else None,
+                role="pending" if all(not name or name == tenant.tenant_id for name in (current, legacy)) else None,
                 tenants=[MeTenantView(tenant_id=tenant.tenant_id, name=tenant.name, role="pending")],
             )
         return None

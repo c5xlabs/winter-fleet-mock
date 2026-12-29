@@ -64,8 +64,9 @@ from it is refused **403** like an unregistered runner's. Registration only upda
 comes from the body, and a blank one keeps the held name. `GET /_captured` omits step bearer authorization headers.
 
 With the `hub_access` lever set to `granted`, the route holder can request a 15-minute step token. `GET /api/me`
-with that bearer returns `agent:<chunk_id>` in the issuing tenant. A superseded, expired or unknown step token
-returns 401. Renewal extends the current token, even after expiry, while the route and visit still match.
+with that bearer returns `agent:<chunk_id>` in the issuing tenant while `agent-access` is on. A foreign tenant in
+either header spelling clears the selected role. With the flag off or a superseded, expired or unknown step token,
+the request returns `401 step-ended`. Renewal extends the current token while the route and visit still match.
 
 The hub holds a tenant registry. It starts with one tenant, `default`, under the pinned id
 `ten_00000000000000000000000000`, and a scenario seeds more (`POST /_seed/tenants`). A runner is added in exactly one
