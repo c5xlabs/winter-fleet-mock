@@ -984,6 +984,7 @@ class MockHubService:
         if repository_targets:
             raise ClaimIncompatible(runner_id, reason=CLAIM_DENIED_TARGETS, detail=TARGETS_DENIAL_DETAIL)
         chunk.claimed = True
+        chunk.awaiting_runner = False
         chunk.shell_checks = shell_checks
         chunk.shell_lease_id = None
         chunk.route_runner_id = runner_id
@@ -3002,9 +3003,9 @@ class MockHubService:
         refusal = left or self._levers.find(HubLever.RUNNER_CANNOT_SERVE.value, chunk.chunk_id)
         if refusal is not None:
             self._levers.consume(refusal)
+            chunk.awaiting_runner = left is None
             if chunk.is_shell(target) or chunk.is_shell(source):
                 chunk.awaiting_person = left is not None
-                chunk.awaiting_runner = left is None
                 return ApplyResponse(outcome=ApplyOutcome.NEXT)
             chunk.claimed = False
             chunk.route_runner_id = None

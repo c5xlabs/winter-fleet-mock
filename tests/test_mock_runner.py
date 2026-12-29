@@ -595,7 +595,7 @@ def test_next_step_refused_during_build(stack: tuple[TestClient, TestClient], sh
     assert result.get("next_envelope") is None
     assert (_held(runner, chunk) is not None) == shell
     path = f"/api/fleet/chunks/{chunk}/envelope"
-    if shell:
+    if shell or lever == "runner_cannot_serve":
         refused = hub.get(path)
         assert refused.status_code == 409
         assert refused.json()["type"] == "urn:blizzard:problem:" + lever.replace("_", "-")
