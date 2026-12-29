@@ -11,9 +11,10 @@ import json
 import random
 import re
 import secrets
+import string
 import uuid
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, TypedDict, cast
 
 from pydantic import BaseModel, Field, FiniteFloat, StrictInt, ValidationError
@@ -1005,6 +1006,39 @@ class MockHubService:
             # purpose, so a scenario can predict it.
             route_token=chunk.live_route_token,
         )
+
+    def hub_access(
+        self, chunk_id: str, *, runner_id: str, route_token: str, hub_url: str, renew: bool
+    ) -> dict[str, str] | str:
+        """Script the visit's answer, but require a real held route for a grant."""
+        lever = self._levers.find(HubLever.HUB_ACCESS, chunk_id)
+        if lever is None:
+            return "flag-off"
+        self._levers.consume(lever)
+        answer = lever.payload.get("answer")
+        if answer not in ("granted", "no-hub-access", "person-left", "route-lost"):
+            return "flag-off"
+        chunk = self._state.get_chunk(chunk_id)
+        if chunk is None or not chunk.claimed or chunk.route_id is None:
+            return "route-lost"
+        if chunk.route_runner_id != runner_id or chunk.live_route_token != route_token:
+            return "route-lost"
+        if answer != "granted":
+            return str(answer)
+        grant = (chunk.route_id, len(chunk.history))
+        if renew and chunk.hub_access_grant != grant:
+            return "no-hub-access"
+        expires_at = (self._clock.now() + timedelta(minutes=15)).isoformat()
+        if renew:
+            return {"expires_at": expires_at}
+        chunk.hub_access_grant = grant
+        self._state.put_chunk(chunk)
+        return {
+            "token": "wfw_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49)),
+            "tenant_id": self._added(runner_id).tenant_id,
+            "hub_url": hub_url,
+            "expires_at": expires_at,
+        }
 
     def rekey_route_token(
         self, chunk_id: str, *, runner_id: str, expected_route_id: str | None = None
