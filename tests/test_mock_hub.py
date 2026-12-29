@@ -1372,6 +1372,7 @@ def test_lever_catalog_lists_all_levers(client: TestClient) -> None:
         "chunk_unknown",
         "dependency_unmet",
         "person_left",
+        "runner_cannot_serve",
         "host_plane_absent",
         "fleet_flags",
         "idp_offered",

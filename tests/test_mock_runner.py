@@ -580,7 +580,8 @@ def test_human_review_parks_on_the_claimed_route(stack: tuple[TestClient, TestCl
 
 
 @pytest.mark.parametrize("shell", [False, True])
-def test_person_leaves_during_build(stack: tuple[TestClient, TestClient], shell: bool) -> None:
+@pytest.mark.parametrize("lever", ["person_left", "runner_cannot_serve"])
+def test_next_step_refused_during_build(stack: tuple[TestClient, TestClient], shell: bool, lever: str) -> None:
     hub, runner = stack
     review = {"mode": "shell", "checks": [], "choices": [{"name": "pass", "to": "done"}]}
     build = {"prompt": "Build", "choices": [{"name": "pass", "to": "review"}]}
@@ -588,7 +589,7 @@ def test_person_leaves_during_build(stack: tuple[TestClient, TestClient], shell:
     chunk = hub.post("/_seed/chunk", json=graph).json()["chunk_id"]
     runner.post("/_drive/register", json={"shell_checks": True, "capabilities": _DEFAULT_CAPABILITY})
     assert runner.post("/_drive/claim", json={"chunk_id": chunk, "shell_checks": True}).json()["claimed"]
-    hub.post("/_levers/person_left", json={"chunk_id": chunk}).raise_for_status()
+    hub.post(f"/_levers/{lever}", json={"chunk_id": chunk}).raise_for_status()
     result = runner.post("/_drive/complete", json={"chunk_id": chunk, "choice": "pass"}).json()["response"]
     assert result["outcome"] == ("next" if shell else "migrated")
     assert result.get("next_envelope") is None
@@ -597,8 +598,8 @@ def test_person_leaves_during_build(stack: tuple[TestClient, TestClient], shell:
     if shell:
         refused = hub.get(path)
         assert refused.status_code == 409
-        assert refused.json()["type"].endswith(":person-left")
-    hub.delete("/_levers/person_left", params={"chunk_id": chunk}).raise_for_status()
+        assert refused.json()["type"] == "urn:blizzard:problem:" + lever.replace("_", "-")
+    hub.delete(f"/_levers/{lever}", params={"chunk_id": chunk}).raise_for_status()
     if shell:
         assert hub.get(path).json()["node"]["node_id"] == "review"
     else:

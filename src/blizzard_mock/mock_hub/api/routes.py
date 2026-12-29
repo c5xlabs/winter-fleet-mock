@@ -75,6 +75,7 @@ from blizzard_mock.mock_hub.domain.service import (
     QuestionNotFound,
     RekeyNotHolder,
     RunnerAlreadyHosted,
+    RunnerCannotServe,
     RunnerHoldsRoutes,
     RunnerLifecycleConflict,
     RunnerNeverConnected,
@@ -684,6 +685,16 @@ def get_envelope(
 ) -> object:
     try:
         return service.envelope(chunk_id, runner_id=runner_id)
+    except RunnerCannotServe:
+        return _resource_refusal(
+            service,
+            request,
+            chunk_id,
+            409,
+            "runner-cannot-serve",
+            "Runner cannot serve",
+            {"detail": "The chunk is waiting for a runner that can give agents hub access."},
+        )
     except PersonHasLeft as exc:
         return _resource_refusal(
             service, request, chunk_id, 409, "person-left", "Waiting for a person", {"detail": str(exc)}
