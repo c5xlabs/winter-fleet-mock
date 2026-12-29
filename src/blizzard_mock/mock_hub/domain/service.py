@@ -1287,6 +1287,7 @@ class MockHubService:
             default_effort=chunk.default_effort,
             default_harnesses=list(chunk.default_harnesses),
             route=route,
+            detachable=route is not None and status not in TERMINAL_STATUSES,
             escalation=escalation,
             questions=questions,
             **self._project_fields(chunk.project_id),

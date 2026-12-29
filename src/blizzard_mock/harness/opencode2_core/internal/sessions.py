@@ -191,6 +191,10 @@ class Engine:
 
     # -- persistence ------------------------------------------------------------------------------------------------
 
+    def generate(self, session: Session) -> str:
+        probe = getattr(self._runner, "generate", None)
+        return str(probe(session)) if probe else ""
+
     def load(self) -> list[Session]:
         """Load the store; returns the sessions that were running when the last lifetime ended."""
         try:
