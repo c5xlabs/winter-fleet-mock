@@ -258,6 +258,17 @@ class _Handler(BaseHTTPRequestHandler):
             variables = self._body().get("variables")
             engine.set_environment(sid, cast(Json, variables) if isinstance(variables, dict) else {})
             self._send(204)
+        elif route == ("POST", "generate"):
+            self._body()
+            detail = engine.generate(engine.get(sid))
+            self._send(
+                503,
+                {
+                    "_tag": "ServiceUnavailableError",
+                    "message": f"Provider request failed with HTTP 400: {detail}",
+                    "service": "session generation",
+                },
+            )
         elif route == ("POST", "prompt"):
             body = self._body()
             delivery = body.get("delivery")

@@ -18,6 +18,7 @@ from typing import IO, cast
 from ...opencode2_core.domain import records
 from ...opencode2_core.internal.sessions import Engine, Json, Session, final_text, kill
 from ..domain import failures, fence, selftest
+from . import plugins
 
 #: How long a script that reported its end is given to exit before it is ended.
 EXIT_GRACE_SECONDS = 5.0
@@ -49,6 +50,9 @@ class ScriptedTurns:
         self._wakes: dict[str, str] = {}
         self._selftests: set[str] = set()
         self._lock = threading.Lock()
+
+    def generate(self, session: Session) -> str:
+        return plugins.hook(session, "generate")
 
     def run(self, engine: Engine, session: Session, prompt: str) -> None:
         messages = session.messages
@@ -88,7 +92,10 @@ class ScriptedTurns:
             return
         turn = _Turn(engine, session, script, self)
         try:
+            plugins.hook(session, "context")
             turn.run(self._argv0, env, {"session": session.id, "model": session.effective_model(), **extra})
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            engine.idle(session, "failed", failures.script_failed(str(exc)))
         except _Steered as steered:
             engine.user_message(session, steered.text)
             self._script(engine, session, steered.text, {"resumed": False})
@@ -275,6 +282,9 @@ class _Turn:
         if verdict == "deny":
             self._steer()
             return {"verdict": "deny"}
+        if name == "winter_winter" and (output := plugins.winter(session, cast(Json, tool_input))) is not None:
+            engine.complete_tool(session, part, output, None)
+            return {"verdict": "completed", "output": output}
         self.parts[str(part["id"])] = part
         if name == "shell" and engine.restart_due():
             engine.wait(session, RESTART_HOLD_SECONDS)

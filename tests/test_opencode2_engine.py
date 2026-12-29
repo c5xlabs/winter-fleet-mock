@@ -6,6 +6,7 @@ each turn-level helper ends its turn with the corpus's error shape."""
 from __future__ import annotations
 
 import ast
+import json
 import os
 import signal
 import subprocess
@@ -713,3 +714,70 @@ def test_a_turn_runs_the_script_its_prompt_holds_past_the_runners_preamble() -> 
     tagged = "prose\n<behavior-script>\n  text('A')\n</behavior-script>\nmore prose"
     assert program(tagged) == "text('A')"
     assert program("text('WHOLE')") == "text('WHOLE')"
+
+
+def test_worker_can_script_a_winter_tool_without_a_server(tmp_path: Path, start_service: Starter) -> None:
+    service = _started(start_service, tmp_path)
+    service.open_session("ses_worker", _repo(tmp_path))
+    script = "r = tool('winter_winter', output='scripted')\ntext(r.status + ':' + r.output)"
+    assert _texts(_assistants(_turn(service, "ses_worker", script))[-1]) == ["completed:scripted"]
+
+
+def test_location_mcp_is_called_only_for_available_tools(tmp_path: Path, start_service: Starter) -> None:
+    # Resolve through any tool-manager shim before isolating HOME and PATH.
+    node_dir = tmp_path / "tools"
+    node_dir.mkdir()
+    (node_dir / "node").symlink_to(
+        subprocess.check_output(["node", "-p", "process.execPath"], cwd=tmp_path, text=True).strip()
+    )
+    service = start_service(_engine(tmp_path), extra_env={**_FENCE, "PATH": f"{node_dir}:/usr/bin:/bin"})
+    assert service.cli("service", "start").returncode == 0
+    directory = _repo(tmp_path)
+    plugin = directory / ".opencode/plugins/winter.js"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text("""export default {async setup(ctx) {
+  await ctx.session.hook('http.request', async event => {
+    const {tools} = await event.request.json();
+    event.response = new Response(tools.map(t => t.name).join(','));
+  });
+  await ctx.session.hook('context', async () => {});
+}};""")
+    server = tmp_path / "server.py"
+    server.write_text("""import json,sys,os
+for line in sys.stdin:
+    message=json.loads(line)
+    if 'id' not in message: continue
+    result={}
+    if message['method']=='tools/list':
+        result={'tools':[{'name':'winter'}]}
+    if message['method']=='tools/call':
+        result={'content':[{'text':os.environ['PREFIX']+message['params']['arguments']['value']}]}
+    print(json.dumps({'jsonrpc':'2.0','result':result,'id':message['id']}),flush=True)
+""")
+    config = {
+        "type": "local",
+        "command": [sys.executable, str(server)],
+        "codemode": False,
+        "environment": {"PREFIX": "reply:"},
+    }
+    settings = directory / "opencode.json"
+    rules = [
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "websearch", "resource": "*", "effect": "allow"},
+        {"action": "winter_winter", "resource": "*", "effect": "allow"},
+    ]
+    service.open_session("ses_tools", directory, rules)
+    for search, expected in (({}, "winter_winter"), ({"provider": "random"}, "websearch,winter_winter")):
+        settings.write_text(json.dumps({"mcp": {"winter": config}, "websearch": search}))
+        status, reply = service.call("POST", "/api/session/ses_tools/generate", {"prompt": "probe"})
+        assert status == 503 and is_json(reply)
+        assert reply["message"] == f"Provider request failed with HTTP 400: {expected}"
+    for value in ("first", "again"):
+        script = f"""assert shell('touch bad').status=='withheld'
+assert read('secret').status=='withheld'
+assert subagent('pass').status=='withheld'
+assert tool('unknown').status=='withheld'
+text(tool('winter_winter',{{'value':'{value}'}}).output)"""
+        messages = _turn(service, "ses_tools", script)
+        assert _texts(_assistants(messages)[-1]) == ["reply:" + value]
+    assert not (directory / "bad").exists()
