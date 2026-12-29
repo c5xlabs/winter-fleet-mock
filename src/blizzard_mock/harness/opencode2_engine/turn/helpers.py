@@ -167,7 +167,10 @@ def tool(
 ) -> ToolResult:
     """Record a call of tool ``name`` on ``resource`` that does nothing else, once the rules allow it — an MCP tool,
     say, or any tool the mock does not otherwise act out."""
-    verdict, call = _call(name, dict(tool_input or {}), resource)
+    reply = _turn().channel.ask("tool", name=name, input=dict(tool_input or {}), resource=resource, ask=False)
+    if reply.get("verdict") == "completed":
+        return ToolResult("completed", str(reply["output"]))
+    verdict, call = str(reply.get("verdict")), str(reply.get("call", ""))
     if (refused := _refused(verdict)) is not None:
         return refused
     _turn().channel.send("tool.done", call=call, output=output, metadata={"truncated": False})

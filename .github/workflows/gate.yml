@@ -73,6 +73,10 @@ jobs:
         with:
           version: 2026.9.2
           install: false
+      - name: Node for the OpenCode 2 sentinel plugin
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
       - name: pytest -m "not needs_blizzard" (mise run test)
         run: mise run test -- -m "not needs_blizzard"
 

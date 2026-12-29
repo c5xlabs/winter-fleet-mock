@@ -1313,6 +1313,7 @@ def test_claim_denied_when_stored_capabilities_no_longer_satisfy_the_chunk(clien
     assert "prerequisite_chunk_id" not in body
     detail: dict[str, object] = client.get(f"/api/fleet/chunks/{chunk_id}").json()
     assert detail["route"] is None
+    assert detail["detachable"] is False
 
 
 def test_claim_allowed_when_stored_capabilities_satisfy_the_chunk(client: TestClient) -> None:
@@ -5601,6 +5602,8 @@ def test_chunk_detail_of_a_chunk_routed_to_the_reserved_terminal_is_done(client:
     detail = client.get(f"/api/fleet/chunks/{chunk_id}").json()
 
     assert (detail["status"], detail["current_node_id"]) == ("done", "done")
+    assert detail["route"] is not None
+    assert detail["detachable"] is False
     assert _affordances(detail) == {
         "pausable": False,
         "status_if_paused": "done",
