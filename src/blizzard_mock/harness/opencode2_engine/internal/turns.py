@@ -282,11 +282,7 @@ class _Turn:
         if verdict == "deny":
             self._steer()
             return {"verdict": "deny"}
-        if name == "winter_winter":
-            output = plugins.winter(session, cast(Json, tool_input))
-            if output is None:
-                engine.fail_tool(session, part, "tool.failed", "No winter server")
-                return {"verdict": "deny"}
+        if name == "winter_winter" and (output := plugins.winter(session, cast(Json, tool_input))) is not None:
             engine.complete_tool(session, part, output, None)
             return {"verdict": "completed", "output": output}
         self.parts[str(part["id"])] = part

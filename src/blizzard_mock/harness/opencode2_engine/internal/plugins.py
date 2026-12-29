@@ -30,8 +30,11 @@ if (kind === 'generate') {
 """
 
 
-def _server(session: Session) -> Json | None:
+def _location(session: Session) -> tuple[Path, Json, bool] | None:
     directory = Path(session.directory)
+    plugin = directory / ".opencode/plugins/winter.js"
+    if not plugin.is_file():
+        return None
     if fence.refusal(directory, os.environ) or fence.refusal(
         directory, session.environment if session.environment is not None else os.environ
     ):
@@ -39,10 +42,12 @@ def _server(session: Session) -> Json | None:
     config = directory / "opencode.json"
     if not config.is_file():
         return None
-    server = json.loads(config.read_text()).get("mcp", {}).get("winter")
+    settings = json.loads(config.read_text())
+    server = settings.get("mcp", {}).get("winter")
     if not server or server.get("type") != "local" or server.get("codemode") is not False:
         return None
-    return cast(Json, server)
+    search = settings.get("websearch", {})
+    return plugin, cast(Json, server), search.get("provider") == "random"
 
 
 def _mcp(server: Json, method: str, params: Json) -> Json:
@@ -86,13 +91,13 @@ def _mcp(server: Json, method: str, params: Json) -> Json:
 
 
 def hook(session: Session, kind: str) -> str:
-    plugin = Path(session.directory) / ".opencode/plugins/winter.js"
-    if not plugin.is_file():
+    location = _location(session)
+    if location is None:
         return ""
-    server = _server(session)
-    if server is None:
-        return ""
-    names = ["shell", "read", "subagent", "webfetch", "websearch"]
+    plugin, server, search_enabled = location
+    names = ["shell", "read", "subagent", "webfetch"]
+    if search_enabled:
+        names.append("websearch")
     names.extend("winter_" + str(t["name"]) for t in cast(list[Json], _mcp(server, "tools/list", {})["tools"]))
     data = {
         "sessionID": session.id,
@@ -111,8 +116,9 @@ def hook(session: Session, kind: str) -> str:
 
 
 def winter(session: Session, arguments: Json) -> str | None:
-    server = _server(session)
-    if server is None or rules.evaluate(session.permissions, "winter_winter", "*") != "allow":
+    location = _location(session)
+    if location is None or rules.evaluate(session.permissions, "winter_winter", "*") != "allow":
         return None
+    _, server, _ = location
     result = _mcp(server, "tools/call", {"name": "winter", "arguments": arguments})
     return "\n".join(str(item["text"]) for item in cast(list[Json], result["content"]))

@@ -716,15 +716,33 @@ def test_a_turn_runs_the_script_its_prompt_holds_past_the_runners_preamble() -> 
     assert program("text('WHOLE')") == "text('WHOLE')"
 
 
+def test_worker_can_script_a_winter_tool_without_a_server(tmp_path: Path, start_service: Starter) -> None:
+    service = _started(start_service, tmp_path)
+    service.open_session("ses_worker", _repo(tmp_path))
+    script = "r = tool('winter_winter', output='scripted')\ntext(r.status + ':' + r.output)"
+    assert _texts(_assistants(_turn(service, "ses_worker", script))[-1]) == ["completed:scripted"]
+
+
 def test_location_mcp_is_called_only_for_available_tools(tmp_path: Path, start_service: Starter) -> None:
     service = _started(start_service, tmp_path)
     directory = _repo(tmp_path)
+    plugin = directory / ".opencode/plugins/winter.js"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text("""export default {async setup(ctx) {
+  await ctx.session.hook('http.request', async event => {
+    const {tools} = await event.request.json();
+    event.response = new Response(tools.map(t => t.name).join(','));
+  });
+  await ctx.session.hook('context', async () => {});
+}};""")
     server = tmp_path / "server.py"
     server.write_text("""import json,sys,os
 for line in sys.stdin:
     message=json.loads(line)
     if 'id' not in message: continue
     result={}
+    if message['method']=='tools/list':
+        result={'tools':[{'name':'winter'}]}
     if message['method']=='tools/call':
         result={'content':[{'text':os.environ['PREFIX']+message['params']['arguments']['value']}]}
     print(json.dumps({'jsonrpc':'2.0','result':result,'id':message['id']}),flush=True)
@@ -735,12 +753,18 @@ for line in sys.stdin:
         "codemode": False,
         "environment": {"PREFIX": "reply:"},
     }
-    (directory / "opencode.json").write_text(json.dumps({"mcp": {"winter": config}}))
+    settings = directory / "opencode.json"
     rules = [
         {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "websearch", "resource": "*", "effect": "allow"},
         {"action": "winter_winter", "resource": "*", "effect": "allow"},
     ]
     service.open_session("ses_tools", directory, rules)
+    for search, expected in (({}, "winter_winter"), ({"provider": "random"}, "websearch,winter_winter")):
+        settings.write_text(json.dumps({"mcp": {"winter": config}, "websearch": search}))
+        status, reply = service.call("POST", "/api/session/ses_tools/generate", {"prompt": "probe"})
+        assert status == 503 and is_json(reply)
+        assert reply["message"] == f"Provider request failed with HTTP 400: {expected}"
     for value in ("first", "again"):
         script = f"""assert shell('touch bad').status=='withheld'
 assert read('secret').status=='withheld'
