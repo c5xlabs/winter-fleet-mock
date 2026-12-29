@@ -357,6 +357,7 @@ class RunnerRegistrationBody(MirroredWireBody):
     blank or absent value leaves as the hub holds it."""
 
     name: str | None = None
+    features: list[str] = Field(default_factory=list[str])
     shell_checks: bool = False
     workspace_id: str = "workspace-mock"
     # The runner's configured environment-pool size — None when it reports none.

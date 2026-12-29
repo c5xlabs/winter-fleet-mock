@@ -159,6 +159,7 @@ class RunnerRow:
         # The runner's capability snapshot — reported on every registration, replacing the
         # prior snapshot whole.
         self.capabilities: tuple[RunnerCapability, ...] = ()
+        self.features: tuple[str, ...] = ()
         self.shell_checks = False
         # The runner's declared subscription roster, kept distinct from an absent one;
         # replaced whole on every registration, the same way `capabilities` is.
@@ -282,6 +283,7 @@ class IHubState(Protocol):
         redirect_uris: tuple[str, ...] = (),
         env_capacity: int | None = None,
         capabilities: tuple[RunnerCapability, ...] = (),
+        features: tuple[str, ...] = (),
         shell_checks: bool = False,
         declared_subscriptions: tuple[DeclaredSubscription, ...] | None = None,
         gates: tuple[str, ...] = (),

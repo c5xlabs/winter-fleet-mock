@@ -42,6 +42,7 @@ class RegisterBody(BaseModel):
     #: The throttles the runner reports as saying no, settable directly; left out, the driver sends no report at all,
     #: as a runner that predates it.
     declining: list[dict[str, Any]] | None = None
+    features: list[str] | None = None
     shell_checks: bool | None = None
     #: The runner's own mark, ``{emoji, icon_digest}`` or any other JSON a test wants the hub to tolerate; left out,
     #: the driver states none.
