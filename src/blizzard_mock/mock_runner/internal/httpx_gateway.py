@@ -74,6 +74,7 @@ class HttpxHubGateway:
         subscriptions: list[dict[str, Any]] | None = None,
         declining: list[dict[str, Any]] | None = None,
         version: str | None = None,
+        features: list[str] | None = None,
         shell_checks: bool | None = None,
         mark: Any = None,
     ) -> tuple[int, dict[str, Any]]:
@@ -83,6 +84,8 @@ class HttpxHubGateway:
             "capabilities": capabilities or [],
             "version": _REPORTED_VERSION,
         }
+        if features is not None:
+            body["features"] = features
         if shell_checks is not None:
             body["shell_checks"] = shell_checks
         if self._runner_version is not None:

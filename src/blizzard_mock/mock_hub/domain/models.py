@@ -481,6 +481,7 @@ class ChunkSpec(BaseModel):
     default_harnesses: list[str] = Field(default_factory=list[str])
     entry: str
     nodes: dict[str, NodeSpec]
+    run_as: Literal["builder", "person", "identity"] = "builder"
     work_refs: list[WorkRefSpec] = Field(default_factory=list[WorkRefSpec])
     graph_artifacts: list[GraphArtifactSpec] = Field(default_factory=list[GraphArtifactSpec])
     artifact_formats: dict[str, list[Literal["finding-delta", "garden-proposal-candidate"]]] = Field(
@@ -539,6 +540,7 @@ class ChunkState(BaseModel):
     default_harnesses: list[str] = Field(default_factory=list[str])
     entry: str
     nodes: dict[str, NodeSpec]
+    run_as: Literal["builder", "person", "identity"] = "builder"
     work_refs: list[WorkRefSpec] = Field(default_factory=list[WorkRefSpec])
     graph_artifacts: list[GraphArtifactSpec] = Field(default_factory=list[GraphArtifactSpec])
     artifact_formats: dict[str, list[Literal["finding-delta", "garden-proposal-candidate"]]] = Field(

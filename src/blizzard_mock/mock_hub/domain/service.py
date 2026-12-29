@@ -724,6 +724,7 @@ class MockHubService:
             default_harnesses=list(spec.default_harnesses),
             entry=spec.entry,
             nodes=spec.nodes,
+            run_as=spec.run_as,
             work_refs=spec.work_refs,
             graph_artifacts=spec.graph_artifacts,
             artifact_formats=spec.artifact_formats,
@@ -821,7 +822,9 @@ class MockHubService:
                 **self._project_fields(c.project_id),
             )
             for i, c in enumerate(ready)
-            if not c.has_shell and (project_id is None or c.project_id == project_id)
+            if not c.has_shell
+            and not matching.requires_hub_access(c)
+            and (project_id is None or c.project_id == project_id)
         ]
         return QueuePeekResponse(entries=entries)
 
@@ -869,6 +872,7 @@ class MockHubService:
                     chunk,
                     node_id,
                     capabilities,
+                    features=self._added(runner_id).features,
                     shell_checks=shell_checks and self._added(runner_id).shell_checks,
                 )
             )
@@ -966,7 +970,11 @@ class MockHubService:
             )
         node_id = chunk.current_node_id or chunk.entry
         if matching.capability_ineligible(
-            chunk, node_id, registration.capabilities, shell_checks=shell_checks and registration.shell_checks
+            chunk,
+            node_id,
+            registration.capabilities,
+            features=registration.features,
+            shell_checks=shell_checks and registration.shell_checks,
         ):
             raise ClaimIncompatible(runner_id)
         if repository_targets:
@@ -2565,6 +2573,7 @@ class MockHubService:
         subscription: str | None = None,
         agents: int | None = None,
         declining: tuple[RunnerDecliningView, ...] = (),
+        features: tuple[str, ...] = (),
         shell_checks: bool = False,
         version: str | None = None,
         mark: Mark | None = None,
@@ -2590,6 +2599,7 @@ class MockHubService:
             redirect_uris=redirect_uris,
             env_capacity=env_capacity,
             capabilities=capabilities,
+            features=features,
             shell_checks=shell_checks,
             declared_subscriptions=subscriptions,
             gates=gates,
