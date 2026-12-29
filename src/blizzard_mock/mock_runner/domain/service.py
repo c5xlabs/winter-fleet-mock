@@ -103,6 +103,7 @@ class MockRunnerService:
         capabilities: list[dict[str, Any]] | None = None,
         subscriptions: list[dict[str, Any]] | None = None,
         declining: list[dict[str, Any]] | None = None,
+        features: list[str] | None = None,
         shell_checks: bool | None = None,
         mark: Any = None,
     ) -> dict[str, Any]:
@@ -119,6 +120,7 @@ class MockRunnerService:
             capabilities=DEFAULT_CAPABILITIES if capabilities is None else capabilities,
             subscriptions=subscriptions,
             declining=declining,
+            features=features,
             shell_checks=shell_checks,
             mark=mark,
         )
