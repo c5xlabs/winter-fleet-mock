@@ -1313,6 +1313,7 @@ def test_claim_denied_when_stored_capabilities_no_longer_satisfy_the_chunk(clien
     assert "prerequisite_chunk_id" not in body
     detail: dict[str, object] = client.get(f"/api/fleet/chunks/{chunk_id}").json()
     assert detail["route"] is None
+    assert detail["detachable"] is False
 
 
 def test_claim_allowed_when_stored_capabilities_satisfy_the_chunk(client: TestClient) -> None:

@@ -231,6 +231,7 @@ class ChunkDetail(BaseModel):
     # The chunk's default harness preference — the `default_model` shape.
     default_harnesses: list[str] = Field(default_factory=list[str])
     route: RouteView | None = None
+    detachable: bool = False
     # The operator-verb affordances the real hub derives from status and node, each
     # computed the real hub's way from the mock's own status and node.
     pausable: bool = False
