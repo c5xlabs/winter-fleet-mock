@@ -45,6 +45,7 @@ class HubLever(StrEnum):
     DEPENDENCY_UNMET = "dependency_unmet"
     #: ``POST /routes`` denies the claim as waiting for a person, in the unmet dependency's problem type — sticky until
     #: cleared. The peek still offers the chunk, as it does when the person leaves after the peek.
+    RUNNER_CANNOT_SERVE = "runner_cannot_serve"
     PERSON_LEFT = "person_left"
     HUB_ACCESS = "hub_access"
     #: Every route under ``/api/fleet/host`` answers a route-missing 404 — a hub from before
@@ -97,6 +98,9 @@ CATALOG: dict[str, str] = {
     HubLever.CHUNK_UNKNOWN.value: "GET chunk/envelope 404s as an unknown chunk — the runner's env-release trigger",
     HubLever.DEPENDENCY_UNMET.value: (
         "POST /routes denies the claim citing payload.prerequisite_chunk_id as the unmet dependency (sticky)"
+    ),
+    HubLever.RUNNER_CANNOT_SERVE.value: (
+        "Withhold the next runner step: release ordinary routes or hold across shell steps until cleared"
     ),
     HubLever.PERSON_LEFT.value: (
         "Refuse claims and withhold the next runner step: release ordinary routes or hold across shell steps"

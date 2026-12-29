@@ -607,6 +607,10 @@ class DependencyUnmet(Exception):
         self.prerequisite_chunk_id = prerequisite_chunk_id
 
 
+class RunnerCannotServe(Exception):
+    """The held route needs a runner that can give agents hub access."""
+
+
 class PersonHasLeft(Exception):
     """The person the chunk answers to left the tenant, as the ``person_left`` lever has it."""
 
@@ -983,6 +987,7 @@ class MockHubService:
         if repository_targets:
             raise ClaimIncompatible(runner_id, reason=CLAIM_DENIED_TARGETS, detail=TARGETS_DENIAL_DETAIL)
         chunk.claimed = True
+        chunk.awaiting_runner = False
         chunk.shell_checks = shell_checks
         chunk.shell_lease_id = None
         chunk.route_runner_id = runner_id
@@ -1592,6 +1597,13 @@ class MockHubService:
                 self._levers.consume(left)
                 raise PersonHasLeft
             chunk.awaiting_person = False
+            self._state.put_chunk(chunk)
+        if chunk.awaiting_runner:
+            unavailable = self._levers.find(HubLever.RUNNER_CANNOT_SERVE.value, chunk_id)
+            if unavailable is not None:
+                self._levers.consume(unavailable)
+                raise RunnerCannotServe
+            chunk.awaiting_runner = False
             self._state.put_chunk(chunk)
         if chunk.has_shell and (not self._shell_supported(chunk) or runner_id != chunk.route_runner_id):
             raise ClaimIncompatible(runner_id or "unknown")
@@ -3058,10 +3070,12 @@ class MockHubService:
             return ApplyResponse(outcome=ApplyOutcome.PARKED_AT_GATE, detail="parked at gate")
         chunk.status = ChunkStatus.RUNNING
         left = self._levers.find(HubLever.PERSON_LEFT.value, chunk.chunk_id)
-        if left is not None:
-            self._levers.consume(left)
+        refusal = left or self._levers.find(HubLever.RUNNER_CANNOT_SERVE.value, chunk.chunk_id)
+        if refusal is not None:
+            self._levers.consume(refusal)
+            chunk.awaiting_runner = left is None
             if chunk.is_shell(target) or chunk.is_shell(source):
-                chunk.awaiting_person = True
+                chunk.awaiting_person = left is not None
                 return ApplyResponse(outcome=ApplyOutcome.NEXT)
             chunk.claimed = False
             chunk.route_runner_id = None
