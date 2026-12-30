@@ -103,6 +103,7 @@ HUB_GLOBAL_TABLES: frozenset[str] = frozenset(
         "users",
         "identities",
         "sessions",
+        "device_requests",
         "auth_state",
         "auth_facts",
         "superuser_bootstrap",
