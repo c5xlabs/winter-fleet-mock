@@ -65,7 +65,7 @@ def test_event_severity_weights_determine_selection() -> None:
         assert {row.severity for row in rows} == {selected}
 
 
-def test_no_generated_event_is_a_hub_level_or_projected_kind_at_any_severity() -> None:
+def test_generated_events_exclude_hub_projected_and_note_refusal_kinds() -> None:
     for selected in ("info", "warning", "critical"):
         filler = EventFiller.model_validate(
             {
@@ -75,7 +75,7 @@ def test_no_generated_event_is_a_hub_level_or_projected_kind_at_any_severity() -
             }
         )
         kinds = {row.kind for row in generate_events(filler, INSTANT, key="activity")}
-        assert kinds and not kinds & (HUB_EVENT_KINDS | PROJECTED_EVENT_KINDS)
+        assert kinds and not kinds & (HUB_EVENT_KINDS | PROJECTED_EVENT_KINDS | {"note-refused"})
 
 
 def test_generated_outputs_are_stable_across_processes() -> None:

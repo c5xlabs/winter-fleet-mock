@@ -59,6 +59,7 @@ UsageKind = Literal["spawn", "resume", "judge"]
 VersionRefusal = Literal["too-old", "too-new", "unversioned"]
 EventSeverity = Literal["critical", "warning", "info"]
 EventKind = Literal[
+    "note-refused",
     "needs-human",
     "worker-lost",
     "owner-unresolvable",
@@ -100,6 +101,7 @@ EventKind = Literal[
 ]
 
 EVENT_LOG_SEVERITY: dict[EventKind, EventSeverity] = {
+    "note-refused": "warning",
     "needs-human": "critical",
     "worker-lost": "critical",
     "owner-unresolvable": "critical",

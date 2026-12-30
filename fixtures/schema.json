@@ -1324,6 +1324,7 @@
         },
         "kind": {
           "enum": [
+            "note-refused",
             "needs-human",
             "worker-lost",
             "owner-unresolvable",
