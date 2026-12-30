@@ -12,9 +12,9 @@ from .common import seeded_rng
 
 # Phrases are fixture data, not a mirror of the sibling's event vocabulary.
 EVENT_PHRASES: dict[EventKind, str] = {kind: kind.replace("-", " ").capitalize() + "." for kind in EVENT_LOG_SEVERITY}
-#: The kinds a filler draws from: those the hub records in a tenant's log.
+# Anonymous filler rows have no runner or chunk. A refused note needs both.
 TENANT_KINDS: tuple[EventKind, ...] = tuple(
-    kind for kind in EVENT_LOG_SEVERITY if kind not in HUB_EVENT_KINDS | PROJECTED_EVENT_KINDS
+    kind for kind in EVENT_LOG_SEVERITY if kind not in HUB_EVENT_KINDS | PROJECTED_EVENT_KINDS | {"note-refused"}
 )
 
 
