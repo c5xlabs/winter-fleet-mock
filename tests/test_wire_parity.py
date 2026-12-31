@@ -31,6 +31,7 @@ import pytest
 from pydantic import BaseModel
 
 import blizzard_mock.mock_hub.domain.wire as mirror
+from blizzard_mock import ids
 from blizzard_mock.mock_data.domain.hub.event_seed import (
     EXPORT_EVENT_KINDS,
     HUB_EVENT_KINDS,
@@ -41,9 +42,12 @@ from blizzard_mock.mock_hub.api import deps
 from blizzard_mock.mock_hub.domain import service as hub_service
 from blizzard_mock.mock_hub.domain import state as hub_state
 from blizzard_mock.mock_hub.domain.models import ChunkSpec, ChunkState, TransitionRecord
+from blizzard_mock.mock_hub.domain.sentinels import WaitingReason
+from blizzard_mock.mock_hub.domain.state import FIRST_TENANT_ID
 from blizzard_mock.mock_runner.domain import gateway as runner_gateway
 from blizzard_mock.mock_runner.domain import service as runner_service
 from tests.support.application import CHECKOUT, SOURCE, script
+from tests.support.sentinels import drive, seed_sentinel, sentinel_stack
 
 #: Every test but two reads the sibling ``blizzard`` checkout; CI deselects the marker
 #: (`mise run test -- -m "not needs_blizzard"`) since a standalone checkout has no sibling.
@@ -55,6 +59,7 @@ _EVENT_LOG_SOURCE = SOURCE / "foundation" / "event_log.py"
 _HUB_EVENTS_SOURCE = SOURCE / "hub" / "domain" / "observability" / "hub_events.py"
 _HUB_SCHEMA_SOURCE = SOURCE / "hub" / "store" / "schema.py"
 _CHUNK_MODEL_SOURCE = SOURCE / "hub" / "domain" / "chunk" / "model.py"
+_SENTINELS_SOURCE = SOURCE / "foundation" / "sentinels.py"
 _CLAIM_DENIALS_SOURCE = SOURCE / "foundation" / "claim_denials.py"
 
 
@@ -505,6 +510,20 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
     "RunnerView": ("RunnerView", frozenset()),
     # Scopes are the deployment's global vocabulary in the mock, held in no project.
     "ScopeView": ("ScopeView", frozenset({"project_id", "project_slug", "project_name"})),
+    "NodeSessionConfig": ("NodeSessionConfig", frozenset()),
+    "ProjectRef": ("ProjectRef", frozenset()),
+    "SentinelBindingView": ("SentinelBindingView", frozenset()),
+    "SentinelClosedResponse": ("SentinelClosedResponse", frozenset()),
+    "SentinelConversation": ("SentinelConversation", frozenset()),
+    "SentinelHubAccess": ("SentinelHubAccess", frozenset()),
+    "SentinelLeaseView": ("SentinelLeaseView", frozenset()),
+    "SentinelRenewalResponse": ("SentinelRenewalResponse", frozenset()),
+    "SentinelSeatRef": ("SentinelSeatRef", frozenset()),
+    "SentinelStartedResponse": ("SentinelStartedResponse", frozenset()),
+    "SentinelTakeResponse": ("SentinelTakeResponse", frozenset()),
+    "SentinelWaiting": ("SentinelWaiting", frozenset()),
+    "SentinelWake": ("SentinelWake", frozenset()),
+    "SubjectRef": ("SubjectRef", frozenset()),
     "ServedProjectView": ("ServedProjectView", frozenset()),
     "SignInConfirmation": ("SignInConfirmResponse", frozenset()),
     "SubscriptionUsageView": ("SubscriptionUsageView", frozenset()),
@@ -550,6 +569,12 @@ _MIRRORED_BODIES: dict[str, tuple[str, frozenset[str]]] = {
     "RunnerDecliningBody": ("RunnerDeclining", frozenset()),
     "RunnerRegistrationBody": ("RunnerRegistrationRequest", frozenset()),
     "RunnerRetireBody": ("RunnerRetireRequest", frozenset()),
+    "LeaseVersionBody": ("LeaseVersion", frozenset()),
+    "SentinelBindingBody": ("SentinelBinding", frozenset()),
+    "SentinelClosedBody": ("SentinelClosedRequest", frozenset()),
+    "SentinelEndBody": ("SentinelEndRequest", frozenset()),
+    "SentinelStartedBody": ("SentinelStartedRequest", frozenset()),
+    "SentinelTakeBody": ("SentinelTakeRequest", frozenset()),
     "SignInConfirmBody": ("SignInConfirmRequest", frozenset()),
     "RunnerSubscriptionDeclarationBody": ("RunnerSubscriptionDeclaration", frozenset()),
     "SidechainSegmentBody": ("SidechainSegmentView-Input", frozenset()),
@@ -777,6 +802,74 @@ def test_claim_denial_reasons_match_the_real_vocabulary() -> None:
     assert real["PROJECT"] == hub_service.CLAIM_DENIED_PROJECT
     assert real["TARGETS"] == hub_service.CLAIM_DENIED_TARGETS
     assert real["ENVIRONMENT"] == hub_service.CLAIM_DENIED_ENVIRONMENT
+
+
+@needs_blizzard
+def test_sentinel_waiting_reasons_match_the_real_vocabulary() -> None:
+    assert _enum_values(_sibling(_SENTINELS_SOURCE), "WaitingReason") == {r.name: r.value for r in WaitingReason}
+
+
+@needs_blizzard
+def test_sentinel_prefixes_match_the_real_ids() -> None:
+    real = _enum_values(_sibling(SOURCE / "foundation" / "ids.py"), "IdPrefix")
+    assert (real["SENTINEL"], real["WAKE"], real["CONVERSATION"]) == (
+        ids.SENTINEL_PREFIX,
+        ids.WAKE_PREFIX,
+        ids.CONVERSATION_PREFIX,
+    )
+
+
+#: Run by the application's own interpreter: reads ``[model, body]`` pairs and prints each body as the model reads it.
+_SENTINEL_DRIVER = """
+import json, sys
+from APPLICATION.wire import runner, sentinel_lease
+
+for name, body in json.load(sys.stdin):
+    model = getattr(sentinel_lease, name, None) or getattr(runner, name)
+    print(model.model_validate(body).model_dump_json())
+"""
+
+
+@needs_blizzard
+def test_sentinel_answers_parse_as_the_real_wire_models() -> None:
+    """Each body the mock hub answers or refuses with reads back unchanged through the real model of the same name."""
+    hub, runner = sentinel_stack()
+    project = {"sentinel_id": "sen_two", "name": "second", "project": "default"}
+    access = {"token": "wfw_made_up", "tenant_id": FIRST_TENANT_ID, "hub_url": "http://hub"}
+    subject = {"kind": "chunk", "id": "ch_1", "name": "a chunk"}
+    seed_sentinel(hub, wakes=[{"subject": subject, "project": "default"}, {}], hub_access=access)
+    seed_sentinel(hub, **project, wakes=[{}])
+    entries = [{"serves": "tenant"}, {"serves": "project", "project": "nowhere", "counts": True}]
+    registered = drive(runner, "register", sentinels=entries)["response"]
+    taken = drive(runner, "take-sentinel")["response"]
+    held = {"conversation_id": taken["conversation"]["conversation_id"]}
+    not_in_hand = drive(runner, "close-wake", **held)["response"]
+    started = drive(runner, "start-wake", **held)["response"]
+    renewed = drive(runner, "renew-conversation", **held)["response"]
+    followed = drive(runner, "close-wake", **held)["response"]
+    drive(runner, "start-wake", **held)
+    stopped = drive(runner, "close-wake", **held)["response"]
+    lost = drive(runner, "renew-conversation", **held, version=99)["response"]
+    unknown = drive(runner, "renew-conversation", conversation_id="snc_none", version=1)["response"]
+    answers = [
+        ("RunnerRegistrationResponse", registered),
+        ("SentinelTakeResponse", taken),
+        ("SentinelStartedResponse", started),
+        ("SentinelRenewalResponse", renewed),
+        ("SentinelClosedResponse", followed),
+        ("SentinelClosedResponse", stopped),
+        ("WakeNotInHandProblem", not_in_hand),
+        ("LeaseLostProblem", lost),
+        ("ConversationNotFoundProblem", unknown),
+    ]
+    python = CHECKOUT.resolve() / ".venv" / "bin" / "python"
+    proc = subprocess.run(
+        [str(python), "-c", script(_SENTINEL_DRIVER)], input=json.dumps(answers), capture_output=True, text=True
+    )
+    assert proc.returncode == 0, proc.stderr
+    for (name, body), line in zip(answers, proc.stdout.splitlines(), strict=True):
+        parsed = json.loads(line)
+        assert {key: parsed[key] for key in body} == body, name
 
 
 @needs_blizzard

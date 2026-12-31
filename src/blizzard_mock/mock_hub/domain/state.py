@@ -136,6 +136,17 @@ class RunnerBinding:
     workspace_id: str
 
 
+@dataclass(frozen=True, kw_only=True)
+class SentinelEntry:
+    """One entry of the sentinels a runner serves. ``project`` is the id or slug as declared and ``project_id`` what it
+    resolved to; an entry whose ``project`` resolved to none serves nothing."""
+
+    serves: str
+    project: str | None = None
+    project_id: str | None = None
+    counts: bool = False
+
+
 class RunnerRow:
     """An added runner's mutable registry row. Mirrors the real hub's ``runner_registrations`` row.
 
@@ -173,6 +184,8 @@ class RunnerRow:
         # registration, like the roster. Their flags against the host's report are derived on read, never stored.
         self.bindings: tuple[RunnerBinding, ...] | None = None
         self.subscription: str | None = None
+        # The sentinels the runner serves, ``None`` when it sent none; replaced on every registration.
+        self.sentinels: tuple[SentinelEntry, ...] | None = None
         # The agents the runner last declared it runs at once, ``None`` when it sent none.
         self.agents: int | None = None
         # The throttles the runner last reported as saying no — replaced whole on every registration, empty when it
@@ -289,6 +302,7 @@ class IHubState(Protocol):
         gates: tuple[str, ...] = (),
         projects: tuple[ServedEntry, ...] | None = None,
         bindings: tuple[RunnerBinding, ...] | None = None,
+        sentinels: tuple[SentinelEntry, ...] | None = None,
         subscription: str | None = None,
         agents: int | None = None,
         declining: tuple[RunnerDecliningView, ...] = (),

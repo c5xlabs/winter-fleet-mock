@@ -20,9 +20,11 @@ from blizzard_mock.mock_runner.domain.models import (
     ChunkStatusesQueryBody,
     ClaimBody,
     ClaimNextBody,
+    CloseWakeBody,
     CompleteBody,
     DecideBody,
     DeclareGitCommitBody,
+    EndConversationBody,
     EscalateBody,
     GitCommitDeclarationBody,
     LeaseQueryBody,
@@ -35,10 +37,13 @@ from blizzard_mock.mock_runner.domain.models import (
     ReleaseActiveDormantBody,
     ReleaseIncompleteBindingBody,
     ReleaseThrottledBody,
+    RenewConversationBody,
     ReportEventBody,
     ReportExternalUsageBody,
     ReportExternalUsageMissBody,
     ResumeBody,
+    StartWakeBody,
+    TakeSentinelBody,
     UploadMarkIconBody,
 )
 from blizzard_mock.mock_runner.domain.service import MockRunnerService
@@ -78,6 +83,7 @@ def record_git_commit_declaration(
 
 #: A module-level singleton, not a call in the route's own argument default (`B008`).
 _NO_CAPABILITIES = RegisterBody()
+_DEFAULT_TAKE = TakeSentinelBody()
 
 
 @drive_router.post("/register")
@@ -91,6 +97,7 @@ def drive_register(
         features=body.features,
         shell_checks=body.shell_checks,
         mark=body.mark,
+        sentinels=body.sentinels,
     )
 
 
@@ -99,6 +106,43 @@ def drive_upload_mark_icon(
     body: UploadMarkIconBody, service: Annotated[MockRunnerService, Depends(get_service)]
 ) -> dict[str, Any]:
     return service.upload_mark_icon(media_type=body.media_type, data=body.data, runner_id=body.runner_id)
+
+
+@drive_router.post("/take-sentinel")
+def drive_take_sentinel(
+    service: Annotated[MockRunnerService, Depends(get_service)], body: TakeSentinelBody = _DEFAULT_TAKE
+) -> dict[str, Any]:
+    return service.take_sentinel(harnesses=body.harnesses, counted_free=body.counted_free)
+
+
+@drive_router.post("/renew-conversation")
+def drive_renew_conversation(
+    body: RenewConversationBody, service: Annotated[MockRunnerService, Depends(get_service)]
+) -> dict[str, Any]:
+    return service.renew_conversation(body.conversation_id, version=body.version)
+
+
+@drive_router.post("/start-wake")
+def drive_start_wake(
+    body: StartWakeBody, service: Annotated[MockRunnerService, Depends(get_service)]
+) -> dict[str, Any]:
+    return service.start_wake(
+        body.conversation_id, version=body.version, wake_id=body.wake_id, session_id=body.session_id, at=body.at
+    )
+
+
+@drive_router.post("/close-wake")
+def drive_close_wake(
+    body: CloseWakeBody, service: Annotated[MockRunnerService, Depends(get_service)]
+) -> dict[str, Any]:
+    return service.close_wake(body.conversation_id, version=body.version, wake_id=body.wake_id, outcome=body.outcome)
+
+
+@drive_router.post("/end-conversation")
+def drive_end_conversation(
+    body: EndConversationBody, service: Annotated[MockRunnerService, Depends(get_service)]
+) -> dict[str, Any]:
+    return service.end_conversation(body.conversation_id, version=body.version, cause=body.cause, detail=body.detail)
 
 
 @drive_router.post("/peek")

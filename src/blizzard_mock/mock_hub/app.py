@@ -24,11 +24,13 @@ from blizzard_mock.mock_hub.api.routes import host_router as hub_host_router
 from blizzard_mock.mock_hub.api.routes import identity_router as hub_identity_router
 from blizzard_mock.mock_hub.api.routes import operator_router as hub_operator_router
 from blizzard_mock.mock_hub.api.routes import router as hub_router
+from blizzard_mock.mock_hub.api.sentinels import sentinel_router
 from blizzard_mock.mock_hub.api.sign_ins import sign_in_router
 from blizzard_mock.mock_hub.config import MockHubConfig
 from blizzard_mock.mock_hub.domain.capture import InMemoryCaptureStore
 from blizzard_mock.mock_hub.domain.federation import SignInKeys
 from blizzard_mock.mock_hub.domain.levers import HubLever
+from blizzard_mock.mock_hub.domain.sentinels import SentinelRefusal
 from blizzard_mock.mock_hub.domain.service import ChunkNotFound, MockHubService
 from blizzard_mock.mock_hub.internal.state_store import InMemoryHubState
 
@@ -92,6 +94,21 @@ def create_app(config: MockHubConfig | None = None, *, clock: Clock | None = Non
             service, exc.chunk_id, "chunk-not-found", "Chunk not found", f"unknown chunk {exc.chunk_id}", request
         )
 
+    @app.exception_handler(SentinelRefusal)
+    async def _sentinel_refusal(request: Request, exc: SentinelRefusal) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status,
+            media_type="application/problem+json",
+            content={
+                "type": f"urn:blizzard:problem:{exc.kind}",
+                "title": exc.title,
+                "detail": str(exc),
+                "instance": request.url.path,
+                "status": exc.status,
+                **({"flag": "sentinels"} if exc.kind == "flag-off" else {}),
+            },
+        )
+
     app.include_router(hub_router)
     # Ahead of the gated fleet router, so the identity route answers a refused token itself.
     app.include_router(hub_identity_router)
@@ -99,6 +116,7 @@ def create_app(config: MockHubConfig | None = None, *, clock: Clock | None = Non
     # Ahead of the gated fleet router: a runner's or a host's credential reaches it.
     app.include_router(sign_in_router)
     app.include_router(hub_fleet_router)
+    app.include_router(sentinel_router)
     app.include_router(hub_claim_router)
     app.include_router(hub_operator_router)
     app.include_router(seed_router)

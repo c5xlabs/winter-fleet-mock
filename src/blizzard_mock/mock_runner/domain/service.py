@@ -16,7 +16,7 @@ from blizzard_mock.harness_identity import CLAUDE_CODE_HARNESS_ID
 from blizzard_mock.levers import ILeverStore
 from blizzard_mock.mock_runner.domain.gateway import IHubGateway
 from blizzard_mock.mock_runner.domain.levers import RunnerLever
-from blizzard_mock.mock_runner.domain.models import Held
+from blizzard_mock.mock_runner.domain.models import Held, HeldConversation
 
 #: What a driver that supplies no snapshot reports — one default binding, since an empty snapshot works nothing.
 DEFAULT_CAPABILITIES: list[dict[str, Any]] = [{"harness_id": "claude_code", "default": True}]
@@ -73,6 +73,8 @@ class MockRunnerService:
         #: The mock's own local git-commit declaration store —
         #: ``lease_id -> repo -> {forge, repo, branch, commit}``, latest-wins.
         self._git_commit_declarations: dict[str, dict[str, dict[str, str]]] = {}
+        #: Every sentinel conversation taken, kept after its end so an end can be sent again.
+        self._conversations: dict[str, HeldConversation] = {}
 
     @property
     def levers(self) -> ILeverStore:
@@ -87,6 +89,7 @@ class MockRunnerService:
         self._runner_seq = 0
         self._transcript_seq = 0
         self._git_commit_declarations.clear()
+        self._conversations.clear()
         self._levers.clear_all()
 
     # -- drive verbs -------------------------------------------------------
@@ -106,13 +109,11 @@ class MockRunnerService:
         features: list[str] | None = None,
         shell_checks: bool | None = None,
         mark: Any = None,
+        sentinels: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        """Register with the hub. ``capabilities`` is the raw
-        ``{harness_id, version?, tiers?, supported_models?, default?}`` snapshot a test wants the hub to see —
-        settable directly, with no real harness adapter behind it. ``subscriptions``
-        is forwarded only when supplied, driving the hub's rosterless fallback when it
-        is left out; ``declining`` likewise, the throttle reasons a runner reports saying no; and ``mark``,
-        sent as given, a malformed one included."""
+        """Register with the hub. ``capabilities`` is the raw snapshot a test wants the hub to see. ``subscriptions``,
+        ``declining`` and ``sentinels`` are sent only when supplied, and ``mark`` as given, a malformed one
+        included."""
         self._apply_delay(None)
         status, body = self._gw.register(
             name=self._name,
@@ -123,6 +124,7 @@ class MockRunnerService:
             features=features,
             shell_checks=shell_checks,
             mark=mark,
+            sentinels=sentinels,
         )
         registered_id = body.get("runner_id")
         if status in (200, 201) and isinstance(registered_id, str):
@@ -137,6 +139,88 @@ class MockRunnerService:
             return {"drove": False, "reason": "this driver has not registered"}
         status, body = self._gw.upload_mark_icon(target, {"media_type": media_type, "data": data})
         return self._observed(status, body)
+
+    def take_sentinel(self, *, harnesses: list[dict[str, Any]] | None, counted_free: bool) -> dict[str, Any]:
+        """Ask for one conversation, and hold the one answered."""
+        self._apply_delay(None)
+        status, body = self._gw.take_sentinel(
+            {"harnesses": DEFAULT_CAPABILITIES if harnesses is None else harnesses, "counted_free": counted_free}
+        )
+        conversation = body.get("conversation")
+        if status == 200 and conversation is not None:
+            self._conversations[conversation["conversation_id"]] = HeldConversation(
+                version=conversation["lease"]["version"], wake_id=conversation["wake"]["wake_id"]
+            )
+        return self._observed(status, body)
+
+    def renew_conversation(self, conversation_id: str, *, version: int | None) -> dict[str, Any]:
+        self._apply_delay(None)
+        lease = self._lease(conversation_id, version=version)
+        if lease is None:
+            return self._not_taken(conversation_id)
+        return self._observed(*self._gw.renew_conversation(conversation_id, {"version": lease.version}))
+
+    def start_wake(
+        self,
+        conversation_id: str,
+        *,
+        version: int | None,
+        wake_id: str | None,
+        session_id: str | None,
+        at: str | None,
+    ) -> dict[str, Any]:
+        self._apply_delay(None)
+        lease = self._lease(conversation_id, version=version, wake_id=wake_id)
+        if lease is None:
+            return self._not_taken(conversation_id)
+        body = {
+            "version": lease.version,
+            "session_id": session_id or f"mock-session-{conversation_id}",
+            "at": at or self._clock.now().isoformat(),
+        }
+        return self._observed(*self._gw.start_wake(conversation_id, wake_id=lease.wake_id, body=body))
+
+    def close_wake(
+        self, conversation_id: str, *, version: int | None, wake_id: str | None, outcome: str
+    ) -> dict[str, Any]:
+        """Close a wake, and hold the next one answered."""
+        self._apply_delay(None)
+        lease = self._lease(conversation_id, version=version, wake_id=wake_id)
+        if lease is None:
+            return self._not_taken(conversation_id)
+        status, body = self._gw.close_wake(
+            conversation_id, wake_id=lease.wake_id, body={"version": lease.version, "outcome": outcome}
+        )
+        held = self._conversations.get(conversation_id)
+        if status == 200 and held is not None and body.get("next") is not None:
+            held.wake_id = body["next"]["wake_id"]
+        return self._observed(status, body)
+
+    def end_conversation(
+        self, conversation_id: str, *, version: int | None, cause: str, detail: str | None
+    ) -> dict[str, Any]:
+        self._apply_delay(None)
+        lease = self._lease(conversation_id, version=version)
+        if lease is None:
+            return self._not_taken(conversation_id)
+        body = {"version": lease.version, "cause": cause, "detail": detail}
+        return self._observed(*self._gw.end_conversation(conversation_id, body))
+
+    def _lease(
+        self, conversation_id: str, *, version: int | None, wake_id: str | None = None
+    ) -> HeldConversation | None:
+        """What to send for the conversation: what is given, else what the driver holds. ``None`` when a value is
+        neither."""
+        held = self._conversations.get(conversation_id)
+        if held is not None:
+            return HeldConversation(
+                version=held.version if version is None else version, wake_id=wake_id or held.wake_id
+            )
+        return None if version is None else HeldConversation(version=version, wake_id=wake_id or "")
+
+    @staticmethod
+    def _not_taken(conversation_id: str) -> dict[str, Any]:
+        return {"drove": False, "reason": f"conversation {conversation_id} not taken by this driver"}
 
     def peek(self) -> dict[str, Any]:
         self._apply_delay(None)

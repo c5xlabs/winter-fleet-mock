@@ -396,6 +396,15 @@ class RunnerBindingView(BaseModel):
     workspace_unreported: bool = False
 
 
+class SentinelBindingView(BaseModel):
+    """Mirrors ``winter_fleet.wire.runner.SentinelBindingView``: an entry of the sentinels a runner serves, as held."""
+
+    serves: str
+    project: str | None = None
+    counts: bool = False
+    project_unknown: bool = False
+
+
 class RunnerDecliningView(BaseModel):
     """One throttle a runner reported as saying no — mirrors ``winter_fleet.wire.runner.RunnerDecliningView``."""
 
@@ -481,6 +490,8 @@ class RunnerRegistrationResponse(BaseModel):
     projects: list[ServedProjectView] | None = None
     # The bindings the registration left stored, each flagged against the host's latest report.
     bindings: list[RunnerBindingView] | None = None
+    # The sentinel entries left stored; ``None`` when none were sent or the ``sentinels`` flag is off.
+    sentinels: list[SentinelBindingView] | None = None
     subscription: str | None = None
     subscription_unrostered: bool = False
     hub_version: str | None = None
@@ -845,3 +856,93 @@ class SignInConfirmation(BaseModel):
     username: str
     role: Literal["guest", "contributor", "admin"]
     verbs: list[str]
+
+
+class ProjectRef(BaseModel):
+    """Mirrors ``winter_fleet.wire.project.ProjectRef``."""
+
+    project_id: str
+    slug: str
+    name: str
+
+
+class SubjectRef(BaseModel):
+    """Mirrors ``winter_fleet.wire.act.SubjectRef``."""
+
+    kind: str
+    id: str
+    name: str
+
+
+class SentinelLeaseView(BaseModel):
+    """Mirrors ``winter_fleet.wire.sentinel_lease.SentinelLeaseView``, as each model below does its namesake there."""
+
+    version: int
+    expires_at: str
+
+
+class SentinelSeatRef(BaseModel):
+    id: str
+    name: str
+    project: ProjectRef | None = None
+
+
+class NodeSessionConfig(BaseModel):
+    session_name: str | None = None
+    session_model: list[str] = Field(default_factory=list[str])
+    session_effort: str | None = None
+    session_harnesses: list[str] = Field(default_factory=list[str])
+    session_rotate: RotatePolicyView | None = None
+    session_compaction_window: str | None = None
+
+
+class SentinelWake(BaseModel):
+    wake_id: str
+    kind: str
+    project: ProjectRef | None = None
+    subject: SubjectRef | None = None
+    summary: str
+    queued_at: str
+    queued_behind: int
+
+
+class SentinelHubAccess(BaseModel):
+    token: str = Field(repr=False)
+    tenant_id: str
+    hub_url: str
+
+
+class SentinelConversation(BaseModel):
+    conversation_id: str
+    lease: SentinelLeaseView
+    sentinel: SentinelSeatRef
+    session: NodeSessionConfig
+    instructions: str
+    wake: SentinelWake
+    event_time_limit_seconds: int
+    hub_access: SentinelHubAccess | None = None
+
+
+class SentinelWaiting(BaseModel):
+    sentinel: str
+    project: ProjectRef | None = None
+    serves: bool
+    reason: str
+
+
+class SentinelTakeResponse(BaseModel):
+    conversation: SentinelConversation | None = None
+    waiting: list[SentinelWaiting] = Field(default_factory=list[SentinelWaiting])
+
+
+class SentinelRenewalResponse(BaseModel):
+    expires_at: str
+
+
+class SentinelStartedResponse(BaseModel):
+    limit_at: str
+
+
+class SentinelClosedResponse(BaseModel):
+    next: SentinelWake | None = None
+    stop: str | None = None

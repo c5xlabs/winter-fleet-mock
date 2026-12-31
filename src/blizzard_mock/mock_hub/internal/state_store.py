@@ -19,6 +19,7 @@ from blizzard_mock.mock_hub.domain.state import (
     RunnerCapability,
     RunnerRow,
     ScopeRow,
+    SentinelEntry,
     ServedEntry,
     TenantRow,
 )
@@ -101,6 +102,7 @@ class InMemoryHubState:
         gates: tuple[str, ...] = (),
         projects: tuple[ServedEntry, ...] | None = None,
         bindings: tuple[RunnerBinding, ...] | None = None,
+        sentinels: tuple[SentinelEntry, ...] | None = None,
         subscription: str | None = None,
         agents: int | None = None,
         declining: tuple[RunnerDecliningView, ...] = (),
@@ -124,6 +126,7 @@ class InMemoryHubState:
         row.declared_subscriptions = declared_subscriptions
         row.gates = gates
         row.bindings = bindings
+        row.sentinels = sentinels
         row.subscription = subscription
         row.agents = agents
         row.declining = declining

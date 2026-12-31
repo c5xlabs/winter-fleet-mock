@@ -15,6 +15,7 @@ import secrets
 import string
 import uuid
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, TypedDict, cast
 
@@ -63,6 +64,7 @@ from blizzard_mock.mock_hub.domain.models import (
     ships_from_lease_holder,
     status_if_paused,
 )
+from blizzard_mock.mock_hub.domain.sentinels import SentinelRefusal, SentinelSeats, SentinelSpec, WakeSpec
 from blizzard_mock.mock_hub.domain.state import (
     FIRST_TENANT_ID,
     FIRST_TENANT_NAME,
@@ -75,6 +77,7 @@ from blizzard_mock.mock_hub.domain.state import (
     RunnerCapability,
     RunnerRow,
     ScopeRow,
+    SentinelEntry,
     ServedEntry,
     SubscriptionUsageMiss,
     TenantRow,
@@ -112,6 +115,7 @@ from blizzard_mock.mock_hub.domain.wire import (
     NodeEnvelope,
     Plan,
     ProducesEntry,
+    ProjectRef,
     QuestionView,
     QueuePeekEntry,
     QueuePeekResponse,
@@ -131,6 +135,7 @@ from blizzard_mock.mock_hub.domain.wire import (
     RunnerVersionRefusal,
     RunnerView,
     ScopeView,
+    SentinelBindingView,
     ServedProjectView,
     SubscriptionUsageView,
     SystemArtifactView,
@@ -678,6 +683,8 @@ class MockHubService:
         self._clock = clock
         #: The random tail of every minted runner id — system-random unless a test pins it.
         self._rng = rng or random.Random()
+        #: What ``/api/fleet/sentinels`` and its seed routes act on.
+        self.sentinels = SentinelSeats(clock, self._rng)
         #: Per-runner fact high-water mark — a seq at/under this mark is
         #: re-acked as ``already_applied`` rather than re-applied.
         self._fact_high_water: dict[str, int] = {}
@@ -751,6 +758,7 @@ class MockHubService:
         """Return the hub to its first boot: every row gone, the tenant registry back to the one
         first tenant under its original name, holding its one ``default`` project."""
         self._state.clear()
+        self.sentinels.clear()
         self._found_first_tenant()
         self._levers.clear_all()
         self._fact_high_water.clear()
@@ -2217,6 +2225,52 @@ class MockHubService:
         row.projects = self._declared(row.tenant_id, entries)
         return self._served_views(row)
 
+    def _sentinel_entries(
+        self, tenant_id: str, sent: Sequence[SentinelEntry] | None
+    ) -> tuple[SentinelEntry, ...] | None:
+        """``sent`` with each named project resolved in ``tenant_id``; ``None`` while the ``sentinels`` flag is off."""
+        if sent is None or not self._fleet_flags().get("sentinels"):
+            return None
+        resolved: list[SentinelEntry] = []
+        for entry in sent:
+            project = None if entry.project is None else self._resolve_project(tenant_id, entry.project)
+            resolved.append(replace(entry, project_id=None if project is None else project.project_id))
+        return tuple(resolved)
+
+    def _project_ref(self, tenant_id: str, named: str | None) -> ProjectRef | None:
+        if named is None:
+            return None
+        project = self._resolve_project(tenant_id, named)
+        if project is None:
+            raise UnknownProjects([named])
+        return ProjectRef(project_id=project.project_id, slug=project.slug, name=project.name)
+
+    def seed_sentinel(self, spec: SentinelSpec) -> tuple[str, list[str]]:
+        """Add a sentinel's seat and queue its wakes; its id and theirs. An unknown tenant raises
+        :class:`NoSuchTenant`, an unknown project :class:`UnknownProjects`, an id already held ``ValueError``."""
+        tenant_id = self._tenant(spec.tenant_id or FIRST_TENANT_ID).tenant_id
+        for wake in spec.wakes:
+            self._project_ref(tenant_id, wake.project)
+        project = self._project_ref(tenant_id, spec.project)
+        sentinel_id = self.sentinels.seed(spec, tenant_id=tenant_id, project=project)
+        return sentinel_id, [self.queue_wake(sentinel_id, wake) for wake in spec.wakes]
+
+    def queue_wake(self, sentinel_id: str, spec: WakeSpec) -> str:
+        """Queue one wake at the sentinel's seat; its id."""
+        project = self._project_ref(self.sentinels.tenant_of(sentinel_id), spec.project)
+        return self.sentinels.queue(sentinel_id, spec, project=project)
+
+    def require_sentinels(self) -> None:
+        """Refuse a sentinel route while the ``sentinels`` fleet flag is off."""
+        if not self._fleet_flags().get("sentinels"):
+            raise SentinelRefusal(
+                404, "flag-off", "Not available yet", "not available yet: it is behind the flag sentinels, which is off"
+            )
+
+    def calling_runner(self, runner_id: str) -> RunnerRow:
+        """The row of a runner whose token was resolved."""
+        return self._added(runner_id)
+
     @staticmethod
     def _served_project_ids(row: RunnerRow) -> set[str]:
         return {e.project_id for e in row.projects if e.project_id is not None}
@@ -2652,6 +2706,7 @@ class MockHubService:
         gates: tuple[str, ...] = (),
         projects: Sequence[str] | None = None,
         bindings: tuple[RunnerBinding, ...] | None = None,
+        sentinels: Sequence[SentinelEntry] | None = None,
         subscription: str | None = None,
         agents: int | None = None,
         declining: tuple[RunnerDecliningView, ...] = (),
@@ -2687,6 +2742,7 @@ class MockHubService:
             gates=gates,
             projects=declaration,
             bindings=bindings,
+            sentinels=self._sentinel_entries(tenant_id, sentinels),
             subscription=subscription,
             agents=agents,
             declining=declining,
@@ -2701,6 +2757,19 @@ class MockHubService:
             tenant_name=self._tenant_name(row.tenant_id),
             projects=self._served_views(row),
             bindings=binding_views,
+            sentinels=(
+                None
+                if row.sentinels is None
+                else [
+                    SentinelBindingView(
+                        serves=e.serves,
+                        project=e.project,
+                        counts=e.counts,
+                        project_unknown=e.project is not None and e.project_id is None,
+                    )
+                    for e in row.sentinels
+                ]
+            ),
             subscription=row.subscription,
             subscription_unrostered=unrostered,
             hub_version=own_version.HUB_VERSION,

@@ -28,10 +28,11 @@ class IHubGateway(Protocol):
         features: list[str] | None = None,
         shell_checks: bool | None = None,
         mark: Any = None,
+        sentinels: list[dict[str, Any]] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         """Register the runner the bearer token names, under ``name``, reporting ``version`` when given.
         ``subscriptions`` is forwarded only when supplied — ``None`` omits the key entirely, driving the hub's
-        rosterless fallback; ``declining`` and ``mark`` likewise, driving a runner that predates the report."""
+        rosterless fallback; ``declining``, ``mark`` and ``sentinels`` likewise, driving a runner that predates each."""
         ...
 
     #: ``PUT /runners/{id}/mark/icon`` — the icon a registration's reply asked for (``{media_type, data}``).
@@ -75,6 +76,15 @@ class IHubGateway(Protocol):
     #: The dedicated ``POST /transcripts`` route — the transcript
     #: lane's own push, structurally independent of ``push_facts``'s ``/events``.
     def push_transcripts(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+
+    #: ``POST /sentinels/take``: ask for one conversation (``{harnesses, counted_free}``).
+    def take_sentinel(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+
+    #: The calls on a conversation held, each body carrying the lease ``version``.
+    def renew_conversation(self, conversation_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+    def start_wake(self, conversation_id: str, *, wake_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+    def close_wake(self, conversation_id: str, *, wake_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
+    def end_conversation(self, conversation_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]: ...
 
     #: The contract headers (content type, auth challenge, retry hint) of the last response.
     def last_response_headers(self) -> dict[str, str]: ...

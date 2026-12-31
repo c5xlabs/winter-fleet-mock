@@ -30,6 +30,7 @@ from blizzard_mock.mock_hub.domain.capture import ICaptureStore
 from blizzard_mock.mock_hub.domain.federation import SignInKeys, SignInTokenSpec
 from blizzard_mock.mock_hub.domain.levers import CATALOG, HubLever
 from blizzard_mock.mock_hub.domain.models import ChunkSpec, ScopeSpec, SystemArtifactSpec
+from blizzard_mock.mock_hub.domain.sentinels import SentinelPatch, SentinelSpec, WakeSpec
 from blizzard_mock.mock_hub.domain.service import (
     ChunkNotFound,
     MockHubService,
@@ -221,6 +222,51 @@ def seed_pause_runner(
     except UnknownRunner as exc:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
     return {"paused": paused, "runner_id": runner_id}
+
+
+@seed_router.post("/sentinels", status_code=201)
+def seed_sentinel(spec: SentinelSpec, service: Annotated[MockHubService, Depends(get_service)]) -> object:
+    """Test-control only: adds a sentinel with one seat and queues its ``wakes`` in order. An unknown tenant or
+    project is refused ``404``, an id already held ``409``."""
+    try:
+        sentinel_id, wake_ids = service.seed_sentinel(spec)
+    except (NoSuchTenant, UnknownProjects) as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+    except ValueError as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    return {"sentinel_id": sentinel_id, "wake_ids": wake_ids}
+
+
+@seed_router.post("/sentinels/{sentinel_id}/wakes", status_code=201)
+def seed_wake(sentinel_id: str, spec: WakeSpec, service: Annotated[MockHubService, Depends(get_service)]) -> object:
+    """Test-control only: queues one more wake at the sentinel's seat."""
+    try:
+        return {"wake_id": service.queue_wake(sentinel_id, spec)}
+    except (LookupError, UnknownProjects) as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+    except ValueError as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+@seed_router.patch("/sentinels/{sentinel_id}")
+def seed_patch_sentinel(
+    sentinel_id: str, patch: SentinelPatch, service: Annotated[MockHubService, Depends(get_service)]
+) -> object:
+    """Test-control only: pauses or resumes the sentinel, or has its person leave or return."""
+    try:
+        service.sentinels.patch(sentinel_id, patch)
+        return service.sentinels.record(sentinel_id)
+    except LookupError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+@seed_router.get("/sentinels/{sentinel_id}")
+def read_sentinel(sentinel_id: str, service: Annotated[MockHubService, Depends(get_service)]) -> object:
+    """Test-control only: the seat's wakes and conversations as the hub holds them."""
+    try:
+        return service.sentinels.record(sentinel_id)
+    except LookupError as exc:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
 
 
 @levers_router.get("")

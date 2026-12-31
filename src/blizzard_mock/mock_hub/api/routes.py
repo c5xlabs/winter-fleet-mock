@@ -97,6 +97,7 @@ from blizzard_mock.mock_hub.domain.state import (
     RunnerBinding,
     RunnerCapability,
     RunnerDecliningView,
+    SentinelEntry,
 )
 from blizzard_mock.mock_hub.domain.wire import Plan, RunnerIdentityProblem, RunnerVersionProblem
 
@@ -1150,6 +1151,11 @@ def register_runner(
                 None
                 if body.bindings is None
                 else tuple(RunnerBinding(project=b.project, workspace_id=b.workspace_id) for b in body.bindings)
+            ),
+            sentinels=(
+                None
+                if body.sentinels is None
+                else [SentinelEntry(serves=s.serves, project=s.project, counts=s.counts) for s in body.sentinels]
             ),
             subscription=body.subscription,
             agents=body.agents,

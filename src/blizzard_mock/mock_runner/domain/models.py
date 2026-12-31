@@ -28,6 +28,14 @@ class Held:
     last_submission: dict[str, Any] = field(default_factory=dict[str, Any])
 
 
+@dataclass
+class HeldConversation:
+    """A sentinel conversation the driver took: its lease version and the wake last handed over."""
+
+    version: int
+    wake_id: str
+
+
 class RegisterBody(BaseModel):
     """POST /_drive/register — register (or heartbeat) with the hub. ``capabilities`` is
     settable directly over the wire, each entry the raw ``{harness_id, version?, tiers?, supported_models?,
@@ -47,6 +55,45 @@ class RegisterBody(BaseModel):
     #: The runner's own mark, ``{emoji, icon_digest}`` or any other JSON a test wants the hub to tolerate; left out,
     #: the driver states none.
     mark: Any = None
+    #: The sentinels the runner serves, each ``{serves, project?, counts?}``; left out, the driver sends none.
+    sentinels: list[dict[str, Any]] | None = None
+
+
+class TakeSentinelBody(BaseModel):
+    """POST /_drive/take-sentinel: ask for one conversation. ``harnesses`` defaults to the driver's default binding."""
+
+    harnesses: list[dict[str, Any]] | None = None
+    counted_free: bool = False
+
+
+class RenewConversationBody(BaseModel):
+    """POST /_drive/renew-conversation. ``version``, here and on each body below, defaults to the lease the driver
+    took; another drives the ``409``."""
+
+    conversation_id: str
+    version: int | None = None
+
+
+class StartWakeBody(RenewConversationBody):
+    """POST /_drive/start-wake: the model first replied to the wake, by default the one last handed over."""
+
+    wake_id: str | None = None
+    session_id: str | None = None
+    at: str | None = None
+
+
+class CloseWakeBody(RenewConversationBody):
+    """POST /_drive/close-wake: the turn ended, on the wake last handed over by default."""
+
+    wake_id: str | None = None
+    outcome: str = "finished"
+
+
+class EndConversationBody(RenewConversationBody):
+    """POST /_drive/end-conversation: give the seat up."""
+
+    cause: str = "queue-empty"
+    detail: str | None = None
 
 
 class UploadMarkIconBody(BaseModel):
