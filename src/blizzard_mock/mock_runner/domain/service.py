@@ -212,7 +212,13 @@ class MockRunnerService:
         if lease is None:
             return self._not_taken(conversation_id)
         if turns is None:
-            turns = [{**_placeholder_turn(self._clock.now().isoformat()), "wake_id": lease.wake_id, "call_ids": []}]
+            turns = [
+                {
+                    **_placeholder_turn(self._clock.now().isoformat()),
+                    "wake_id": lease.wake_id or "wk_none",
+                    "call_ids": [],
+                }
+            ]
         sent = {
             "version": lease.version,
             "from_seq": lease.next_seq if from_seq is None else from_seq,

@@ -416,7 +416,7 @@ class SentinelSeats:
         """Keep ``turns``, the first at place ``from_seq``; a place already taken keeps what it has. The lease is not
         judged, and ``context_tokens`` is kept unless a later place was already taken."""
         self._end_expired()
-        _, conversation = self._found(conversation_id, runner_id=runner_id)
+        seat, conversation = self._found(conversation_id, runner_id=runner_id)
         if conversation.ended_at is not None and self._clock.now() >= conversation.ended_at + LATE_TURNS:
             raise SentinelRefusal(
                 409,
@@ -425,6 +425,10 @@ class SentinelSeats:
                 f"{conversation_id} ended more than a day ago and takes no more turns",
             )
         kept = conversation.turns
+        wakes = {wake.wake_id for wake in seat.wakes if wake.conversation_id == conversation_id}
+        for seq, turn in enumerate(turns, start=from_seq):
+            if seq not in kept and turn["wake_id"] not in wakes:
+                raise _wake_not_in_hand(turn["wake_id"])
         end = from_seq + len(turns)
         if context_tokens is not None and all(seq < end for seq in kept if seq >= from_seq):
             conversation.context_tokens = context_tokens

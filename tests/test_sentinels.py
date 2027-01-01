@@ -387,7 +387,7 @@ def test_each_place_keeps_the_first_turn_shipped_for_it(stack: tuple[TestClient,
     held = {"conversation_id": taken["conversation_id"]}
 
     def ship(from_seq: int, *texts: str, tokens: int | None = None) -> int:
-        turns = [_turn(text) for text in texts]
+        turns = [_turn(text, wake_id=taken["wake"]["wake_id"]) for text in texts]
         answer = drive(runner, "ship-turns", **held, from_seq=from_seq, turns=turns, context_tokens=tokens)
         assert answer["status"] == 200, answer
         return answer["response"]["next_seq"]
@@ -409,7 +409,7 @@ def test_tokens_in_a_shipped_turn_are_redacted(stack: tuple[TestClient, TestClie
     sentinel_id = seed_sentinel(hub, wakes=[{}])["sentinel_id"]
     taken = _take(runner)
     token, key, longer = taken["hub_access"]["token"], "wfk_" + "a" * 49, "wfw_" + "a" * 50
-    turn = _turn(f"{token}{key}\n{key}! {longer}", call_ids=[token, "call_1"])
+    turn = _turn(f"{token}{key}\n{key}! {longer}", call_ids=[token, "call_1"], wake_id=taken["wake"]["wake_id"])
     drive(runner, "ship-turns", conversation_id=taken["conversation_id"], turns=[turn])
     kept = _conversation(hub, sentinel_id)["turns"][0]["turn"]
     assert kept["text"] == f"[redacted][redacted]\n[redacted]! {longer}"
@@ -447,12 +447,32 @@ def test_turns_are_taken_without_the_lease_until_a_day_after_the_end(
     hub, runner = stack
     seed_sentinel(hub, wakes=[{}])
     held = {"conversation_id": _take(runner)["conversation_id"]}
+    drive(runner, "start-wake", **held)
     assert drive(runner, "ship-turns", **held, version=7)["response"] == {"next_seq": 1}
     drive(runner, "end-conversation", **held)
     clock.tick(24 * 60 * 60 - 1)
     assert drive(runner, "ship-turns", **held)["response"] == {"next_seq": 2}
     clock.tick(1)
     _refused(drive(runner, "ship-turns", **held), 409, "turns-too-late")
+
+
+def test_turns_of_a_wake_the_conversation_does_not_have_are_refused_together(
+    stack: tuple[TestClient, TestClient],
+) -> None:
+    hub, runner = stack
+    sentinel_id = seed_sentinel(hub, wakes=[{}, {}])["sentinel_id"]
+    taken = _take(runner)
+    held = {"conversation_id": taken["conversation_id"]}
+    both = [_turn("mine", wake_id=taken["wake"]["wake_id"]), _turn("not mine", wake_id="wk_none")]
+    _refused(drive(runner, "ship-turns", **held, turns=both), 409, "wake-not-in-hand")
+    assert _conversation(hub, sentinel_id)["turns"] == []
+
+
+def test_shipping_turns_of_a_conversation_never_taken_reaches_the_hubs_own_refusal(
+    stack: tuple[TestClient, TestClient],
+) -> None:
+    _, runner = stack
+    _refused(drive(runner, "ship-turns", conversation_id="snc_none", version=1), 404, "conversation-not-found")
 
 
 def test_only_the_runner_that_held_the_conversation_ships_its_turns(
