@@ -37,7 +37,7 @@ jobs:
           # Pinned to match mise.toml's [tools] uv version: `mise run lint`/`typecheck`
           # below resolve uv through mise's own shim, not this step's — an unpinned
           # "latest" here would drift from mise's pin inside the same job.
-          version: "0.13.6"
+          version: "0.14.0"
           enable-cache: true
           python-version: "3.12"
       - run: uv sync
@@ -64,7 +64,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           # Pinned to match mise.toml's [tools] uv version — see the quality job's comment.
-          version: "0.13.6"
+          version: "0.14.0"
           enable-cache: true
           python-version: "3.12"
       - run: uv sync
@@ -115,7 +115,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: astral-sh/setup-uv@v7
         with:
-          version: "0.13.6"
+          version: "0.14.0"
           python-version: "3.12"
       - name: Install winter's Python
         run: uv python install 3.13
