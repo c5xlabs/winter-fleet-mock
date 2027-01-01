@@ -14,7 +14,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from blizzard_mock.clock import Clock
 from blizzard_mock.ids import CONVERSATION_PREFIX, SENTINEL_PREFIX, WAKE_PREFIX, mint
 from blizzard_mock.mock_hub.domain.matching import session_runs_on
-from blizzard_mock.mock_hub.domain.state import RunnerCapability, RunnerRow, SentinelEntry
+from blizzard_mock.mock_hub.domain.state import RunnerCapability, RunnerRow, SentinelEntry, repeated_projects
 from blizzard_mock.mock_hub.domain.wire import (
     NodeSessionConfig,
     ProjectRef,
@@ -204,8 +204,11 @@ class _Seat:
 
 
 def _serving_entry(row: RunnerRow, project: ProjectRef | None) -> SentinelEntry | None:
-    """The entry of ``row`` that serves the seat; a project's own entry wins over the one for all projects."""
+    """The entry of ``row`` that serves the seat; a project's own entry wins over the one for all projects, and
+    while two name one project none serves."""
     entries = row.sentinels or ()
+    if repeated_projects(entries):
+        return None
     if project is None:
         return next((e for e in entries if e.serves == "tenant"), None)
     named = (e for e in entries if e.serves == "project" and e.project_id == project.project_id)

@@ -70,7 +70,7 @@ either header spelling clears the selected role. With the flag off or a supersed
 the request returns `401 step-ended`. Renewal extends the current token while the route and visit still match.
 
 With `sentinels` on, a registration's `sentinels` (`[{serves, project?, counts?}]`) replaces the entries the hub holds
-and is answered with each entry's `project_unknown`, and a runner may take a sentinel's seat. With the flag off, the
+and is answered with each entry's `project_unknown` and `project_repeated`, and a runner may take a sentinel's seat. With the flag off, the
 answer's `sentinels` is `null`, nothing is kept, and every `/api/fleet/sentinels` route returns `404 flag-off`. A lease
 lasts 120 seconds from its take or last renewal, by the mock's clock. A conversation's `hub_access` is `null` unless the
 seat was seeded with one.

@@ -240,13 +240,30 @@ def test_registration_echoes_the_entries_only_while_the_flag_is_on(stack: tuple[
     hub, runner = stack
     entries = [{"serves": "project", "project": "default"}, {"serves": "project", "project": "none", "counts": True}]
     assert drive(runner, "register", sentinels=entries)["response"]["sentinels"] == [
-        {"serves": "project", "project": "default", "counts": False, "project_unknown": False},
-        {"serves": "project", "project": "none", "counts": True, "project_unknown": True},
+        {
+            "serves": "project",
+            "project": "default",
+            "counts": False,
+            "project_unknown": False,
+            "project_repeated": False,
+        },
+        {"serves": "project", "project": "none", "counts": True, "project_unknown": True, "project_repeated": False},
     ]
     assert drive(runner, "register", sentinels=[])["response"]["sentinels"] == []
     assert drive(runner, "register")["response"]["sentinels"] is None
     set_flag(hub, on=False)
     assert drive(runner, "register", sentinels=entries)["response"]["sentinels"] is None
+
+
+def test_entries_naming_one_project_twice_serve_nothing(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, wakes=[{}])
+    other = hub.post("/_seed/projects", json={"slug": "other", "name": "Other"}).json()
+    twice = [{"serves": "project", "project": name} for name in ("other", other["project_id"])]
+    answer = drive(runner, "register", sentinels=[*_TENANT, *twice])["response"]["sentinels"]
+    assert [e["project_repeated"] for e in answer] == [False, True, True]
+    waiting = drive(runner, "take-sentinel")["response"]["waiting"]
+    assert [w["reason"] for w in waiting] == ["not-served"]
 
 
 def test_every_sentinel_route_is_refused_while_the_flag_is_off(stack: tuple[TestClient, TestClient]) -> None:

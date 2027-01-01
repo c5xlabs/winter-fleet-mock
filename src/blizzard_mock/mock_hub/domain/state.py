@@ -7,6 +7,8 @@ implements; the routers never touch it (``bzh:controller-read-only``).
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
@@ -145,6 +147,12 @@ class SentinelEntry:
     project: str | None = None
     project_id: str | None = None
     counts: bool = False
+
+
+def repeated_projects(entries: Iterable[SentinelEntry]) -> frozenset[str]:
+    """The ids of the projects that two or more ``entries`` name; while there is one, none of them serves."""
+    named = Counter(e.project_id for e in entries if e.project_id is not None)
+    return frozenset(project_id for project_id, times in named.items() if times > 1)
 
 
 class RunnerRow:

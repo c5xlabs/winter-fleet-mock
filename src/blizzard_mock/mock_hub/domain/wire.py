@@ -403,6 +403,7 @@ class SentinelBindingView(BaseModel):
     project: str | None = None
     counts: bool = False
     project_unknown: bool = False
+    project_repeated: bool = False
 
 
 class RunnerDecliningView(BaseModel):

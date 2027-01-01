@@ -82,6 +82,7 @@ from blizzard_mock.mock_hub.domain.state import (
     SubscriptionUsageMiss,
     TenantRow,
     refuse_braked_runner,
+    repeated_projects,
 )
 from blizzard_mock.mock_hub.domain.wire import (
     AnalyticsCountsResponse,
@@ -2766,6 +2767,7 @@ class MockHubService:
                         project=e.project,
                         counts=e.counts,
                         project_unknown=e.project is not None and e.project_id is None,
+                        project_repeated=e.project_id in repeated_projects(row.sentinels),
                     )
                     for e in row.sentinels
                 ]
