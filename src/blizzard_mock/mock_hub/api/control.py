@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from blizzard_mock.levers import Lever, LeverParams
 from blizzard_mock.mock_hub.api.deps import (
@@ -235,6 +235,18 @@ def seed_sentinel(spec: SentinelSpec, service: Annotated[MockHubService, Depends
     except ValueError as exc:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
     return {"sentinel_id": sentinel_id, "wake_ids": wake_ids}
+
+
+class TokenCheckBody(BaseModel):
+    token: str = Field(repr=False)
+
+
+@seed_router.post("/sentinels/token-check")
+def check_conversation_token(
+    body: TokenCheckBody, service: Annotated[MockHubService, Depends(get_service)]
+) -> dict[str, bool]:
+    """Test-control only: whether the token is a sentinel's conversation's credential now."""
+    return {"works": service.conversation_token_works(body.token)}
 
 
 @seed_router.post("/sentinels/{sentinel_id}/wakes", status_code=201)

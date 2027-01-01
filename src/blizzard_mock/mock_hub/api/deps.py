@@ -509,6 +509,21 @@ class TurnSegmentBody(MirroredWireBody):
 SidechainSegmentBody.model_rebuild()
 
 
+class SentinelTurnBody(TurnSegmentBody):
+    """Mirrors ``winter_fleet.wire.sentinel_lease.SentinelTurn`` field-for-field."""
+
+    wake_id: str = Field(pattern=r"^wk_[0-9A-Za-z]{1,64}$")
+    call_ids: list[str] = Field(default_factory=list[str])
+
+
+class SentinelTurnsBody(LeaseVersionBody):
+    """Mirrors ``winter_fleet.wire.sentinel_lease.SentinelTurnsRequest`` field-for-field."""
+
+    from_seq: int = Field(ge=0, le=1_000_000_000)
+    turns: list[SentinelTurnBody]
+    context_tokens: int | None = Field(default=None, ge=0, le=2_000_000_000)
+
+
 class TranscriptSegmentRecordBody(MirroredWireBody):
     """Mirrors ``winter_fleet.wire.transcript_segment.TranscriptSegmentRecord``
     field-for-field, including required-ness — as exposed to a silent rename as the turn

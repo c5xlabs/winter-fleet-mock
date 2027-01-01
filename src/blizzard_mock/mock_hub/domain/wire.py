@@ -947,3 +947,7 @@ class SentinelStartedResponse(BaseModel):
 class SentinelClosedResponse(BaseModel):
     next: SentinelWake | None = None
     stop: str | None = None
+
+
+class SentinelTurnsResponse(BaseModel):
+    next_seq: int

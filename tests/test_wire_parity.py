@@ -32,6 +32,7 @@ from pydantic import BaseModel
 
 import blizzard_mock.mock_hub.domain.wire as mirror
 from blizzard_mock import ids
+from blizzard_mock.clock import FixedClock
 from blizzard_mock.mock_data.domain.hub.event_seed import (
     EXPORT_EVENT_KINDS,
     HUB_EVENT_KINDS,
@@ -43,11 +44,10 @@ from blizzard_mock.mock_hub.domain import service as hub_service
 from blizzard_mock.mock_hub.domain import state as hub_state
 from blizzard_mock.mock_hub.domain.models import ChunkSpec, ChunkState, TransitionRecord
 from blizzard_mock.mock_hub.domain.sentinels import WaitingReason
-from blizzard_mock.mock_hub.domain.state import FIRST_TENANT_ID
 from blizzard_mock.mock_runner.domain import gateway as runner_gateway
 from blizzard_mock.mock_runner.domain import service as runner_service
 from tests.support.application import CHECKOUT, SOURCE, script
-from tests.support.sentinels import drive, seed_sentinel, sentinel_stack
+from tests.support.sentinels import NOW, drive, seed_sentinel, sentinel_stack
 
 #: Every test but two reads the sibling ``blizzard`` checkout; CI deselects the marker
 #: (`mise run test -- -m "not needs_blizzard"`) since a standalone checkout has no sibling.
@@ -521,6 +521,7 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
     "SentinelSeatRef": ("SentinelSeatRef", frozenset()),
     "SentinelStartedResponse": ("SentinelStartedResponse", frozenset()),
     "SentinelTakeResponse": ("SentinelTakeResponse", frozenset()),
+    "SentinelTurnsResponse": ("SentinelTurnsResponse", frozenset()),
     "SentinelWaiting": ("SentinelWaiting", frozenset()),
     "SentinelWake": ("SentinelWake", frozenset()),
     "SubjectRef": ("SubjectRef", frozenset()),
@@ -575,6 +576,8 @@ _MIRRORED_BODIES: dict[str, tuple[str, frozenset[str]]] = {
     "SentinelEndBody": ("SentinelEndRequest", frozenset()),
     "SentinelStartedBody": ("SentinelStartedRequest", frozenset()),
     "SentinelTakeBody": ("SentinelTakeRequest", frozenset()),
+    "SentinelTurnBody": ("SentinelTurn", frozenset()),
+    "SentinelTurnsBody": ("SentinelTurnsRequest", frozenset()),
     "SignInConfirmBody": ("SignInConfirmRequest", frozenset()),
     "RunnerSubscriptionDeclarationBody": ("RunnerSubscriptionDeclaration", frozenset()),
     "SidechainSegmentBody": ("SidechainSegmentView-Input", frozenset()),
@@ -833,11 +836,11 @@ for name, body in json.load(sys.stdin):
 @needs_blizzard
 def test_sentinel_answers_parse_as_the_real_wire_models() -> None:
     """Each body the mock hub answers or refuses with reads back unchanged through the real model of the same name."""
-    hub, runner = sentinel_stack()
+    clock = FixedClock(NOW)
+    hub, runner = sentinel_stack(clock)
     project = {"sentinel_id": "sen_two", "name": "second", "project": "default"}
-    access = {"token": "wfw_made_up", "tenant_id": FIRST_TENANT_ID, "hub_url": "http://hub"}
     subject = {"kind": "chunk", "id": "ch_1", "name": "a chunk"}
-    seed_sentinel(hub, wakes=[{"subject": subject, "project": "default"}, {}], hub_access=access)
+    seed_sentinel(hub, wakes=[{"subject": subject, "project": "default"}, {}])
     seed_sentinel(hub, **project, wakes=[{}])
     entries = [{"serves": "tenant"}, {"serves": "project", "project": "nowhere", "counts": True}]
     registered = drive(runner, "register", sentinels=entries)["response"]
@@ -845,21 +848,27 @@ def test_sentinel_answers_parse_as_the_real_wire_models() -> None:
     held = {"conversation_id": taken["conversation"]["conversation_id"]}
     not_in_hand = drive(runner, "close-wake", **held)["response"]
     started = drive(runner, "start-wake", **held)["response"]
+    shipped = drive(runner, "ship-turns", **held)["response"]
     renewed = drive(runner, "renew-conversation", **held)["response"]
     followed = drive(runner, "close-wake", **held)["response"]
     drive(runner, "start-wake", **held)
     stopped = drive(runner, "close-wake", **held)["response"]
     lost = drive(runner, "renew-conversation", **held, version=99)["response"]
     unknown = drive(runner, "renew-conversation", conversation_id="snc_none", version=1)["response"]
+    drive(runner, "end-conversation", **held)
+    clock.tick(24 * 60 * 60)
+    too_late = drive(runner, "ship-turns", **held)["response"]
     answers = [
         ("RunnerRegistrationResponse", registered),
         ("SentinelTakeResponse", taken),
         ("SentinelStartedResponse", started),
+        ("SentinelTurnsResponse", shipped),
         ("SentinelRenewalResponse", renewed),
         ("SentinelClosedResponse", followed),
         ("SentinelClosedResponse", stopped),
         ("WakeNotInHandProblem", not_in_hand),
         ("LeaseLostProblem", lost),
+        ("TurnsTooLateProblem", too_late),
         ("ConversationNotFoundProblem", unknown),
     ]
     python = CHECKOUT.resolve() / ".venv" / "bin" / "python"

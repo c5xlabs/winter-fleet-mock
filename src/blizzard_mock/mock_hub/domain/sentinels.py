@@ -3,16 +3,20 @@ every call on that conversation answers. ``SentinelRefusal`` carries each refusa
 
 from __future__ import annotations
 
+import json
 import random
-from collections.abc import Sequence
+import secrets
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
+from typing import Any
 
 from pydantic import AwareDatetime, BaseModel, Field
 
 from blizzard_mock.clock import Clock
 from blizzard_mock.ids import CONVERSATION_PREFIX, SENTINEL_PREFIX, WAKE_PREFIX, mint
+from blizzard_mock.mock_hub.domain.agent_tokens import mint_agent_token, redact_tokens, token_digest
 from blizzard_mock.mock_hub.domain.matching import session_runs_on
 from blizzard_mock.mock_hub.domain.state import RunnerCapability, RunnerRow, SentinelEntry, repeated_projects
 from blizzard_mock.mock_hub.domain.wire import (
@@ -26,12 +30,17 @@ from blizzard_mock.mock_hub.domain.wire import (
     SentinelSeatRef,
     SentinelStartedResponse,
     SentinelTakeResponse,
+    SentinelTurnsResponse,
     SentinelWaiting,
     SentinelWake,
     SubjectRef,
 )
 
 LEASE_LIFE = timedelta(seconds=120)
+#: How long past a wake's limit the conversation's token still works.
+TOKEN_GRACE = timedelta(seconds=60)
+#: How long after a conversation ends its runner may still ship turns of it.
+LATE_TURNS = timedelta(days=1)
 _FIRST_START_WAIT = timedelta(minutes=1)
 _LONGEST_START_WAIT = timedelta(minutes=30)
 
@@ -85,7 +94,7 @@ class WakeSpec(BaseModel):
 
 class SentinelSpec(BaseModel):
     """``POST /_seed/sentinels``: one sentinel with one seat, the tenant's or that of the ``project`` it names by id or
-    slug."""
+    slug. ``hub_access`` false answers its conversations without a token."""
 
     sentinel_id: str | None = None
     name: str = "sentinel-mock"
@@ -94,7 +103,7 @@ class SentinelSpec(BaseModel):
     session: NodeSessionConfig = Field(default_factory=NodeSessionConfig)
     instructions: str = ""
     event_time_limit_seconds: int = Field(default=1800, gt=0)
-    hub_access: SentinelHubAccess | None = None
+    hub_access: bool = True
     paused: bool = False
     person_left: bool = False
     wakes: list[WakeSpec] = Field(default_factory=list[WakeSpec])
@@ -115,8 +124,16 @@ class WakeRecord(BaseModel):
     outcome: str | None = None
 
 
+class TurnRecord(BaseModel):
+    """The turn kept at place ``seq``, as it was shipped but for any token in it."""
+
+    seq: int
+    turn: dict[str, Any]
+
+
 class ConversationRecord(BaseModel):
-    """One conversation as the control plane reads it back; ``cause`` is set once it has ended."""
+    """One conversation as the control plane reads it back, its ``turns`` in order of place; ``cause`` is set once it
+    has ended."""
 
     conversation_id: str
     runner_id: str
@@ -124,6 +141,8 @@ class ConversationRecord(BaseModel):
     session_id: str | None = None
     cause: str | None = None
     detail: str | None = None
+    turns: list[TurnRecord] = Field(default_factory=list[TurnRecord])
+    context_tokens: int | None = None
 
 
 class SentinelRecord(BaseModel):
@@ -162,9 +181,15 @@ class _Conversation:
     runner_id: str
     version: int
     expires_at: datetime
+    #: The digest of the token it was answered with, ``None`` when it was answered none.
+    token_digest: str | None
     session_id: str | None = None
     cause: str | None = None
     detail: str | None = None
+    ended_at: datetime | None = None
+    #: The turns shipped, by place.
+    turns: dict[int, dict[str, Any]] = field(default_factory=dict[int, dict[str, Any]])
+    context_tokens: int | None = None
 
 
 @dataclass(kw_only=True)
@@ -289,15 +314,33 @@ class SentinelSeats:
                     session_id=c.session_id,
                     cause=c.cause,
                     detail=c.detail,
+                    turns=[TurnRecord(seq=seq, turn=turn) for seq, turn in sorted(c.turns.items())],
+                    context_tokens=c.context_tokens,
                 )
                 for c in seat.conversations
             ],
         )
 
+    def sentinel_for_token(self, token: str) -> str | None:
+        """The sentinel whose conversation ``token`` is the credential of now: its lease is held, and its wake is
+        started, not closed and less than a minute past its limit."""
+        self._end_expired()
+        digest = token_digest(token)
+        for seat in self._seats.values():
+            conversation = seat.open_conversation()
+            if conversation is None or conversation.token_digest is None:
+                continue
+            if secrets.compare_digest(conversation.token_digest, digest):
+                wake = seat.in_hand(conversation)
+                if wake is None or wake.limit_at is None or self._clock.now() >= wake.limit_at + TOKEN_GRACE:
+                    return None
+                return seat.sentinel_id
+        return None
+
     # -- the runner's calls ------------------------------------------------
 
     def take(
-        self, runner: RunnerRow, *, harnesses: Sequence[RunnerCapability], counted_free: bool
+        self, runner: RunnerRow, *, harnesses: Sequence[RunnerCapability], counted_free: bool, hub_url: str
     ) -> SentinelTakeResponse:
         """Offer the runner the free seat whose oldest wake has waited longest, and say why each other one waits."""
         self._end_expired()
@@ -310,7 +353,7 @@ class SentinelSeats:
         }
         chosen = next((s for s in waiting if reasons[s.sentinel_id] is WaitingReason.NEXT), None)
         return SentinelTakeResponse(
-            conversation=None if chosen is None else self._open(chosen, runner),
+            conversation=None if chosen is None else self._open(chosen, runner, hub_url=hub_url),
             waiting=[
                 SentinelWaiting(
                     sentinel=s.spec.name,
@@ -361,6 +404,38 @@ class SentinelSeats:
             wake.answer = SentinelClosedResponse(next=self._offer(seat, conversation))
         return wake.answer
 
+    def ship_turns(
+        self,
+        conversation_id: str,
+        *,
+        runner_id: str,
+        from_seq: int,
+        turns: Sequence[Mapping[str, Any]],
+        context_tokens: int | None,
+    ) -> SentinelTurnsResponse:
+        """Keep ``turns``, the first at place ``from_seq``; a place already taken keeps what it has. The lease is not
+        judged, and ``context_tokens`` is kept unless a later place was already taken."""
+        self._end_expired()
+        _, conversation = self._found(conversation_id, runner_id=runner_id)
+        if conversation.ended_at is not None and self._clock.now() >= conversation.ended_at + LATE_TURNS:
+            raise SentinelRefusal(
+                409,
+                "turns-too-late",
+                "Turns too late",
+                f"{conversation_id} ended more than a day ago and takes no more turns",
+            )
+        kept = conversation.turns
+        end = from_seq + len(turns)
+        if context_tokens is not None and all(seq < end for seq in kept if seq >= from_seq):
+            conversation.context_tokens = context_tokens
+        for seq, turn in enumerate(turns, start=from_seq):
+            if seq not in kept:
+                kept[seq] = json.loads(redact_tokens(json.dumps(turn)))
+        next_seq = 0
+        while next_seq in kept:
+            next_seq += 1
+        return SentinelTurnsResponse(next_seq=next_seq)
+
     def end(self, conversation_id: str, *, runner_id: str, version: int, cause: str, detail: str | None) -> None:
         """End the conversation and free the seat; ending again for the same cause changes nothing."""
         self._end_expired()
@@ -370,7 +445,7 @@ class SentinelSeats:
         seat, conversation = self._held(conversation_id, runner_id=runner_id, version=version)
         wake = seat.in_hand(conversation)
         failed_start = cause == START_FAILED and (wake is None or wake.state is WakeState.OFFERED)
-        self._end(seat, conversation, cause=cause, detail=detail)
+        self._end(seat, conversation, cause=cause, at=self._clock.now(), detail=detail)
         if failed_start:
             earlier = seat.failed_starts.get(runner_id)
             count = 1 if earlier is None else earlier.count + 1
@@ -405,13 +480,15 @@ class SentinelSeats:
             return WaitingReason.RUNNER_BARRED
         return WaitingReason.NEXT
 
-    def _open(self, seat: _Seat, runner: RunnerRow) -> SentinelConversation:
+    def _open(self, seat: _Seat, runner: RunnerRow, *, hub_url: str) -> SentinelConversation:
         seat.version += 1
+        token = mint_agent_token() if seat.spec.hub_access else None
         conversation = _Conversation(
             conversation_id=mint(CONVERSATION_PREFIX, self._clock, self._rng),
             runner_id=runner.runner_id,
             version=seat.version,
             expires_at=self._clock.now() + LEASE_LIFE,
+            token_digest=None if token is None else token_digest(token),
         )
         seat.conversations.append(conversation)
         return SentinelConversation(
@@ -422,7 +499,9 @@ class SentinelSeats:
             instructions=seat.spec.instructions,
             wake=self._offer(seat, conversation),
             event_time_limit_seconds=seat.spec.event_time_limit_seconds,
-            hub_access=seat.spec.hub_access,
+            hub_access=(
+                None if token is None else SentinelHubAccess(token=token, tenant_id=seat.tenant_id, hub_url=hub_url)
+            ),
         )
 
     def _offer(self, seat: _Seat, conversation: _Conversation) -> SentinelWake:
@@ -438,20 +517,22 @@ class SentinelSeats:
             queued_behind=len(behind),
         )
 
-    def _end(self, seat: _Seat, conversation: _Conversation, *, cause: str, detail: str | None = None) -> None:
+    def _end(
+        self, seat: _Seat, conversation: _Conversation, *, cause: str, at: datetime, detail: str | None = None
+    ) -> None:
         wake = seat.in_hand(conversation)
         if wake is not None and wake.state is WakeState.STARTED:
             wake.state, wake.outcome = WakeState.CLOSED, cause if cause in _CUTTING_CAUSES else RUNNER_LOST
         elif wake is not None:
             wake.state, wake.conversation_id = WakeState.QUEUED, None
-        conversation.cause, conversation.detail = cause, detail
+        conversation.cause, conversation.detail, conversation.ended_at = cause, detail, at
 
     def _end_expired(self) -> None:
         now = self._clock.now()
         for seat in self._seats.values():
             conversation = seat.open_conversation()
             if conversation is not None and conversation.expires_at <= now:
-                self._end(seat, conversation, cause=RUNNER_LOST)
+                self._end(seat, conversation, cause=RUNNER_LOST, at=conversation.expires_at)
 
     def _seat(self, sentinel_id: str) -> _Seat:
         seat = self._seats.get(sentinel_id)

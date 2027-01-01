@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -58,7 +60,7 @@ def test_a_runner_takes_a_seat_works_its_queue_and_gives_it_up(
     seeded = seed_sentinel(hub, name="watcher", instructions="Watch.", event_time_limit_seconds=60, wakes=[{}, {}])
     taken = _take(runner)
     held = {"conversation_id": taken["conversation_id"]}
-    assert taken["conversation_id"].startswith("snc_") and taken["hub_access"] is None
+    assert taken["conversation_id"].startswith("snc_") and taken["hub_access"]["hub_url"] == "http://testserver"
     assert taken["lease"] == {"version": 1, "expires_at": (NOW + timedelta(seconds=120)).isoformat()}
     assert taken["sentinel"] == {"id": seeded["sentinel_id"], "name": "watcher", "project": None}
     assert (taken["wake"]["wake_id"], taken["wake"]["queued_behind"]) == (seeded["wake_ids"][0], 1)
@@ -270,7 +272,7 @@ def test_every_sentinel_route_is_refused_while_the_flag_is_off(stack: tuple[Test
     hub, runner = stack
     set_flag(hub, on=False)
     held = {"conversation_id": "snc_none", "version": 1, "wake_id": "wk_none"}
-    for verb in ("take-sentinel", "renew-conversation", "start-wake", "close-wake", "end-conversation"):
+    for verb in ("take-sentinel", "renew-conversation", "start-wake", "close-wake", "ship-turns", "end-conversation"):
         answer = drive(runner, verb, **held)
         _refused(answer, 404, "flag-off")
         assert answer["response"]["flag"] == "sentinels"
@@ -284,3 +286,188 @@ def test_seeding_refuses_an_unknown_project_and_a_held_id(stack: tuple[TestClien
     assert hub.post("/_seed/sentinels/sen_none/wakes", json={}).status_code == 404
     hub.post("/_seed/reset").raise_for_status()
     assert hub.get("/_seed/sentinels/sen_one").status_code == 404
+
+
+def _works(hub: TestClient, token: str) -> bool:
+    response = hub.post("/_seed/sentinels/token-check", json={"token": token})
+    assert response.status_code == 200, response.text
+    return response.json()["works"]
+
+
+def _turn(text: str, **fields: Any) -> dict[str, Any]:
+    nothing = {"timestamp": None, "tool": None, "sidechain": None, "thinking_redacted": False, "truncated": False}
+    return {"index": 0, "kind": "asst", "text": text, "wake_id": "wk_1", **nothing, **fields}
+
+
+def _conversation(hub: TestClient, sentinel_id: str) -> dict[str, Any]:
+    return hub.get(f"/_seed/sentinels/{sentinel_id}").json()["conversations"][-1]
+
+
+def _texts(conversation: dict[str, Any]) -> dict[int, str]:
+    return {kept["seq"]: kept["turn"]["text"] for kept in conversation["turns"]}
+
+
+def test_a_token_works_only_while_a_wake_is_started(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, wakes=[{}, {}])
+    taken = _take(runner)
+    held, access = {"conversation_id": taken["conversation_id"]}, taken["hub_access"]
+    token = access["token"]
+    assert re.fullmatch(r"wfw_[0-9A-Za-z]{49}", token)
+    assert access["tenant_id"] == drive(runner, "register", sentinels=_TENANT)["response"]["tenant_id"]
+    assert not _works(hub, token)
+    for _ in range(2):
+        drive(runner, "start-wake", **held)
+        assert _works(hub, token) and not _works(hub, token[:-1])
+        drive(runner, "close-wake", **held)
+        assert not _works(hub, token)
+
+
+def test_a_token_works_to_a_minute_past_its_wakes_limit(
+    stack: tuple[TestClient, TestClient], clock: FixedClock
+) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, event_time_limit_seconds=30, wakes=[{}])
+    taken = _take(runner)
+    drive(runner, "start-wake", conversation_id=taken["conversation_id"])
+    clock.tick(89)
+    assert _works(hub, taken["hub_access"]["token"])
+    clock.tick(1)
+    assert not _works(hub, taken["hub_access"]["token"])
+
+
+def test_a_token_stops_with_the_lease_the_conversation_and_the_flag(
+    stack: tuple[TestClient, TestClient], clock: FixedClock
+) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, wakes=[{}, {}, {}])
+    first = _take(runner)
+    drive(runner, "start-wake", conversation_id=first["conversation_id"])
+    set_flag(hub, on=False)
+    assert not _works(hub, first["hub_access"]["token"])
+    set_flag(hub, on=True)
+    clock.tick(119)
+    assert _works(hub, first["hub_access"]["token"])
+    clock.tick(1)
+    assert not _works(hub, first["hub_access"]["token"])
+
+    second = _take(runner)
+    drive(runner, "start-wake", conversation_id=second["conversation_id"])
+    assert _works(hub, second["hub_access"]["token"]) and not _works(hub, first["hub_access"]["token"])
+    drive(runner, "end-conversation", conversation_id=second["conversation_id"])
+    assert not _works(hub, second["hub_access"]["token"])
+
+
+def test_a_token_is_answered_once_and_shown_nowhere_else(
+    stack: tuple[TestClient, TestClient], caplog: pytest.LogCaptureFixture
+) -> None:
+    hub, runner = stack
+    seeded = seed_sentinel(hub, wakes=[{}])
+    with caplog.at_level(logging.DEBUG):
+        taken = _take(runner)
+        token = taken["hub_access"]["token"]
+        held = {"conversation_id": taken["conversation_id"]}
+        later = [drive(runner, verb, **held) for verb in ("renew-conversation", "start-wake", "ship-turns")]
+    service: Any = getattr(runner.app, "state").service  # noqa: B009
+    seats: Any = getattr(hub.app, "state").service.sentinels  # noqa: B009
+    shown: list[Any] = [caplog.text, later, vars(service), vars(seats), _conversation(hub, seeded["sentinel_id"])]
+    assert token not in repr(shown) + hub.get("/_captured").text
+
+
+def test_a_seat_may_be_seeded_to_answer_no_token(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, hub_access=False, wakes=[{}])
+    assert _take(runner)["hub_access"] is None
+
+
+def test_each_place_keeps_the_first_turn_shipped_for_it(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    sentinel_id = seed_sentinel(hub, wakes=[{}])["sentinel_id"]
+    taken = _take(runner)
+    held = {"conversation_id": taken["conversation_id"]}
+
+    def ship(from_seq: int, *texts: str, tokens: int | None = None) -> int:
+        turns = [_turn(text) for text in texts]
+        answer = drive(runner, "ship-turns", **held, from_seq=from_seq, turns=turns, context_tokens=tokens)
+        assert answer["status"] == 200, answer
+        return answer["response"]["next_seq"]
+
+    assert ship(0) == 0
+    assert ship(1, "b") == 0
+    assert ship(0, "a", "again", tokens=10) == 2
+    assert ship(3, "d", tokens=40) == 2
+    assert ship(1, "b", "c", tokens=20) == 4
+    kept = _conversation(hub, sentinel_id)
+    assert (_texts(kept), kept["context_tokens"]) == ({0: "a", 1: "b", 2: "c", 3: "d"}, 40)
+    assert drive(runner, "ship-turns", **held)["response"] == {"next_seq": 5}
+    newest = _conversation(hub, sentinel_id)["turns"][-1]
+    assert (newest["seq"], newest["turn"]["wake_id"]) == (4, taken["wake"]["wake_id"])
+
+
+def test_tokens_in_a_shipped_turn_are_redacted(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    sentinel_id = seed_sentinel(hub, wakes=[{}])["sentinel_id"]
+    taken = _take(runner)
+    token, key, longer = taken["hub_access"]["token"], "wfk_" + "a" * 49, "wfw_" + "a" * 50
+    turn = _turn(f"{token}{key}\n{key}! {longer}", call_ids=[token, "call_1"])
+    drive(runner, "ship-turns", conversation_id=taken["conversation_id"], turns=[turn])
+    kept = _conversation(hub, sentinel_id)["turns"][0]["turn"]
+    assert kept["text"] == f"[redacted][redacted]\n[redacted]! {longer}"
+    assert kept["call_ids"] == ["[redacted]", "call_1"]
+
+
+def test_me_answers_a_conversations_token_only_while_it_works(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    tenant_id = hub.post("/_seed/tenants", json={"name": "second"}).json()["tenant_id"]
+    sentinel_id = seed_sentinel(hub, wakes=[{}])["sentinel_id"]
+    taken = _take(runner)
+    held, access = {"conversation_id": taken["conversation_id"]}, taken["hub_access"]
+    bearer = {"Authorization": f"Bearer {access['token']}"}
+
+    def ended() -> None:
+        answer = hub.get("/api/me", headers=bearer)
+        assert (answer.status_code, answer.json()["type"]) == (401, "urn:blizzard:problem:step-ended")
+
+    ended()
+    drive(runner, "start-wake", **held)
+    me = hub.get("/api/me", headers=bearer).json()
+    assert (me["user_id"], me["role"], me["hub_admin"]) == (f"sentinel:{sentinel_id}", "pending", False)
+    assert [tenant["tenant_id"] for tenant in me["tenants"]] == [access["tenant_id"]]
+    assert hub.get("/api/me", headers={**bearer, "X-Blizzard-Tenant": tenant_id}).json()["role"] is None
+    set_flag(hub, on=False)
+    ended()
+    set_flag(hub, on=True)
+    drive(runner, "close-wake", **held)
+    ended()
+
+
+def test_turns_are_taken_without_the_lease_until_a_day_after_the_end(
+    stack: tuple[TestClient, TestClient], clock: FixedClock
+) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, wakes=[{}])
+    held = {"conversation_id": _take(runner)["conversation_id"]}
+    assert drive(runner, "ship-turns", **held, version=7)["response"] == {"next_seq": 1}
+    drive(runner, "end-conversation", **held)
+    clock.tick(24 * 60 * 60 - 1)
+    assert drive(runner, "ship-turns", **held)["response"] == {"next_seq": 2}
+    clock.tick(1)
+    _refused(drive(runner, "ship-turns", **held), 409, "turns-too-late")
+
+
+def test_only_the_runner_that_held_the_conversation_ships_its_turns(
+    stack: tuple[TestClient, TestClient], clock: FixedClock
+) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, wakes=[{}])
+    held = {"conversation_id": _take(runner)["conversation_id"]}
+    other = add_driver(hub, clock=clock)
+    _refused(drive(other, "ship-turns", **held, version=1, turns=[]), 404, "conversation-not-found")
+    assert drive(other, "ship-turns", **held)["drove"] is False
+
+
+@pytest.mark.parametrize("wrong", [{"from_seq": -1}, {"context_tokens": -1}, {"turns": [_turn("a", wake_id="other")]}])
+def test_a_malformed_shipment_is_refused(stack: tuple[TestClient, TestClient], wrong: dict[str, Any]) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, wakes=[{}])
+    assert drive(runner, "ship-turns", conversation_id=_take(runner)["conversation_id"], **wrong)["status"] == 422

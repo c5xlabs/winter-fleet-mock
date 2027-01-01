@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from blizzard_mock.mock_hub.api.deps import (
     LeaseVersionBody,
@@ -13,6 +13,7 @@ from blizzard_mock.mock_hub.api.deps import (
     SentinelEndBody,
     SentinelStartedBody,
     SentinelTakeBody,
+    SentinelTurnsBody,
     fleet_tenant_bound,
     get_principal,
     get_service,
@@ -25,6 +26,7 @@ from blizzard_mock.mock_hub.domain.wire import (
     SentinelRenewalResponse,
     SentinelStartedResponse,
     SentinelTakeResponse,
+    SentinelTurnsResponse,
 )
 
 Principal = Annotated[str, Depends(get_principal)]
@@ -43,7 +45,9 @@ sentinel_router = APIRouter(
 
 
 @sentinel_router.post("/take")
-def take_sentinel(body: SentinelTakeBody, runner_id: Principal, service: Service) -> SentinelTakeResponse:
+def take_sentinel(
+    body: SentinelTakeBody, request: Request, runner_id: Principal, service: Service
+) -> SentinelTakeResponse:
     return service.sentinels.take(
         service.calling_runner(runner_id),
         harnesses=[
@@ -58,6 +62,7 @@ def take_sentinel(body: SentinelTakeBody, runner_id: Principal, service: Service
             for c in body.harnesses
         ],
         counted_free=body.counted_free,
+        hub_url=str(request.base_url).rstrip("/"),
     )
 
 
@@ -83,6 +88,19 @@ def close_wake(
 ) -> SentinelClosedResponse:
     return service.sentinels.closed(
         conversation_id, wake_id=wake_id, runner_id=runner_id, version=body.version, outcome=body.outcome
+    )
+
+
+@sentinel_router.post("/conversations/{conversation_id}/turns")
+def ship_turns(
+    conversation_id: str, body: SentinelTurnsBody, runner_id: Principal, service: Service
+) -> SentinelTurnsResponse:
+    return service.sentinels.ship_turns(
+        conversation_id,
+        runner_id=runner_id,
+        from_seq=body.from_seq,
+        turns=[turn.model_dump(mode="json") for turn in body.turns],
+        context_tokens=body.context_tokens,
     )
 
 
