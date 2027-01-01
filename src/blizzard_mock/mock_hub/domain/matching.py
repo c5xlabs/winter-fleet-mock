@@ -86,11 +86,17 @@ def _lineage_satisfied(chunk: ChunkState, node_id: str, capabilities: Sequence[R
     node = chunk.node(node_id)
     if node is None:
         return True  # unreachable defensively — an unseeded node id was never walked to
+    return session_runs_on(capabilities, effective_harnesses(node, chunk), model=effective_model(node, chunk))
+
+
+def session_runs_on(
+    capabilities: Sequence[RunnerCapability], harnesses: Sequence[str], *, model: Sequence[str]
+) -> bool:
+    """Whether an available capability serves a session: a default one when it names no harness, else one for a named
+    harness that satisfies a strict ``model`` pin."""
     available = [capability for capability in capabilities if capability.available]
-    harnesses = effective_harnesses(node, chunk)
     if not harnesses:
         return any(capability.default for capability in available)
-    model = effective_model(node, chunk)
     strict = bool(model) and (len(harnesses) > 1 or any(entry.startswith("blizzard:") for entry in model))
     for harness_id in harnesses:
         capability = next((c for c in available if c.harness_id == harness_id), None)

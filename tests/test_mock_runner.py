@@ -505,6 +505,7 @@ def test_driver_learns_its_runner_id_from_its_first_registration(stack: tuple[Te
         "runner_name": "runner-mock",
         "first_registration": True,
         "bindings": None,
+        "sentinels": None,
         "subscription": None,
         "subscription_unrostered": False,
         "tenant_id": FIRST_TENANT_ID,

@@ -77,6 +77,7 @@ class HttpxHubGateway:
         features: list[str] | None = None,
         shell_checks: bool | None = None,
         mark: Any = None,
+        sentinels: list[dict[str, Any]] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         body: dict[str, Any] = {
             "name": name,
@@ -98,6 +99,8 @@ class HttpxHubGateway:
             body["declining"] = declining
         if mark is not None:
             body["mark"] = mark
+        if sentinels is not None:
+            body["sentinels"] = sentinels
         if version is not None:
             body["version"] = version
         return self._post(f"{_API}/runners", body)
@@ -176,6 +179,21 @@ class HttpxHubGateway:
 
     def push_transcripts(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return self._post(f"{_API}/transcripts", body)
+
+    def take_sentinel(self, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self._post(f"{_API}/sentinels/take", body)
+
+    def renew_conversation(self, conversation_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self._post(f"{_API}/sentinels/conversations/{conversation_id}/renewals", body)
+
+    def start_wake(self, conversation_id: str, *, wake_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self._post(f"{_API}/sentinels/conversations/{conversation_id}/wakes/{wake_id}/started", body)
+
+    def close_wake(self, conversation_id: str, *, wake_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self._post(f"{_API}/sentinels/conversations/{conversation_id}/wakes/{wake_id}/closed", body)
+
+    def end_conversation(self, conversation_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self._post(f"{_API}/sentinels/conversations/{conversation_id}/end", body)
 
     def _get(self, path: str, *, params: dict[str, Any] | None = None) -> tuple[int, dict[str, Any]]:
         try:

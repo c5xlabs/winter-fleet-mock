@@ -1,0 +1,485 @@
+"""Sentinel seats: the wakes queued at each, the conversation a runner holds there under a versioned lease, and what
+every call on that conversation answers. ``SentinelRefusal`` carries each refusal to the wire."""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import StrEnum
+
+from pydantic import AwareDatetime, BaseModel, Field
+
+from blizzard_mock.clock import Clock
+from blizzard_mock.ids import CONVERSATION_PREFIX, SENTINEL_PREFIX, WAKE_PREFIX, mint
+from blizzard_mock.mock_hub.domain.matching import session_runs_on
+from blizzard_mock.mock_hub.domain.state import RunnerCapability, RunnerRow, SentinelEntry, repeated_projects
+from blizzard_mock.mock_hub.domain.wire import (
+    NodeSessionConfig,
+    ProjectRef,
+    SentinelClosedResponse,
+    SentinelConversation,
+    SentinelHubAccess,
+    SentinelLeaseView,
+    SentinelRenewalResponse,
+    SentinelSeatRef,
+    SentinelStartedResponse,
+    SentinelTakeResponse,
+    SentinelWaiting,
+    SentinelWake,
+    SubjectRef,
+)
+
+LEASE_LIFE = timedelta(seconds=120)
+_FIRST_START_WAIT = timedelta(minutes=1)
+_LONGEST_START_WAIT = timedelta(minutes=30)
+
+RUNNER_LOST = "runner-lost"
+START_FAILED = "start-failed"
+#: The end causes a wake cut short is closed with; any other closes it as ``runner-lost``.
+_CUTTING_CAUSES = frozenset({"time-limit", "usage-limit", "removed"})
+
+
+class WaitingReason(StrEnum):
+    """Why a seat with a wake queued was not offered, in the order they are judged."""
+
+    PAUSED = "paused"
+    PERSON_LEFT = "person-left"
+    HELD = "held"
+    NOT_SERVED = "not-served"
+    CANNOT_RUN = "cannot-run"
+    START_FAILED = "start-failed"
+    AGENTS_BUSY = "agents-busy"
+    RUNNER_BARRED = "runner-barred"
+    NEXT = "next"
+
+
+class WakeState(StrEnum):
+    QUEUED = "queued"
+    OFFERED = "offered"
+    STARTED = "started"
+    CLOSED = "closed"
+
+
+class SentinelRefusal(Exception):
+    """A sentinel call refused with ``status`` and the problem type ``kind``."""
+
+    def __init__(self, status: int, kind: str, title: str, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.kind = kind
+        self.title = title
+
+
+class WakeSpec(BaseModel):
+    """One wake to queue. ``project`` names where the event happened, by id or slug."""
+
+    wake_id: str | None = None
+    kind: str = "by-hand"
+    project: str | None = None
+    subject: SubjectRef | None = None
+    summary: str = "woken by hand"
+    queued_at: AwareDatetime | None = None
+
+
+class SentinelSpec(BaseModel):
+    """``POST /_seed/sentinels``: one sentinel with one seat, the tenant's or that of the ``project`` it names by id or
+    slug."""
+
+    sentinel_id: str | None = None
+    name: str = "sentinel-mock"
+    tenant_id: str | None = None
+    project: str | None = None
+    session: NodeSessionConfig = Field(default_factory=NodeSessionConfig)
+    instructions: str = ""
+    event_time_limit_seconds: int = Field(default=1800, gt=0)
+    hub_access: SentinelHubAccess | None = None
+    paused: bool = False
+    person_left: bool = False
+    wakes: list[WakeSpec] = Field(default_factory=list[WakeSpec])
+
+
+class SentinelPatch(BaseModel):
+    """``PATCH /_seed/sentinels/{sentinel_id}``: the fields sent replace the seat's."""
+
+    paused: bool | None = None
+    person_left: bool | None = None
+
+
+class WakeRecord(BaseModel):
+    """One wake as the control plane reads it back; ``outcome`` is set once it is closed."""
+
+    wake_id: str
+    state: WakeState
+    outcome: str | None = None
+
+
+class ConversationRecord(BaseModel):
+    """One conversation as the control plane reads it back; ``cause`` is set once it has ended."""
+
+    conversation_id: str
+    runner_id: str
+    version: int
+    session_id: str | None = None
+    cause: str | None = None
+    detail: str | None = None
+
+
+class SentinelRecord(BaseModel):
+    """What a scenario reads back of a seat: every wake in queue order and every conversation, oldest first."""
+
+    sentinel_id: str
+    wakes: list[WakeRecord]
+    conversations: list[ConversationRecord]
+
+
+@dataclass(kw_only=True)
+class _Wake:
+    wake_id: str
+    kind: str
+    project: ProjectRef | None
+    subject: SubjectRef | None
+    summary: str
+    queued_at: datetime
+    state: WakeState = WakeState.QUEUED
+    #: The conversation it was last offered to.
+    conversation_id: str | None = None
+    limit_at: datetime | None = None
+    outcome: str | None = None
+    answer: SentinelClosedResponse | None = None
+
+
+@dataclass(kw_only=True)
+class _FailedStarts:
+    count: int
+    retry_at: datetime
+
+
+@dataclass(kw_only=True)
+class _Conversation:
+    conversation_id: str
+    runner_id: str
+    version: int
+    expires_at: datetime
+    session_id: str | None = None
+    cause: str | None = None
+    detail: str | None = None
+
+
+@dataclass(kw_only=True)
+class _Seat:
+    sentinel_id: str
+    tenant_id: str
+    project: ProjectRef | None
+    spec: SentinelSpec
+    paused: bool
+    person_left: bool
+    version: int = 0
+    wakes: list[_Wake] = field(default_factory=list[_Wake])
+    conversations: list[_Conversation] = field(default_factory=list[_Conversation])
+    failed_starts: dict[str, _FailedStarts] = field(default_factory=dict[str, _FailedStarts])
+
+    def queued(self) -> list[_Wake]:
+        return [w for w in self.wakes if w.state is WakeState.QUEUED]
+
+    def open_conversation(self) -> _Conversation | None:
+        return next((c for c in self.conversations if c.cause is None), None)
+
+    def in_hand(self, conversation: _Conversation) -> _Wake | None:
+        return next(
+            (
+                w
+                for w in self.wakes
+                if w.conversation_id == conversation.conversation_id
+                and w.state in (WakeState.OFFERED, WakeState.STARTED)
+            ),
+            None,
+        )
+
+    def queue(self, wake: _Wake) -> None:
+        """Keep the wakes in queue order; those queued at one instant stay in the order they were added."""
+        self.wakes.append(wake)
+        self.wakes.sort(key=lambda w: w.queued_at)
+
+
+def _serving_entry(row: RunnerRow, project: ProjectRef | None) -> SentinelEntry | None:
+    """The entry of ``row`` that serves the seat; a project's own entry wins over the one for all projects, and
+    while two name one project none serves."""
+    entries = row.sentinels or ()
+    if repeated_projects(entries):
+        return None
+    if project is None:
+        return next((e for e in entries if e.serves == "tenant"), None)
+    named = (e for e in entries if e.serves == "project" and e.project_id == project.project_id)
+    everywhere = (e for e in entries if e.serves == "all-projects")
+    return next(named, None) or next(everywhere, None)
+
+
+def _wake_not_in_hand(wake_id: str) -> SentinelRefusal:
+    return SentinelRefusal(
+        409, "wake-not-in-hand", "Wake not in hand", f"the conversation does not have wake {wake_id} in hand"
+    )
+
+
+class SentinelSeats:
+    """Every seat of the mock hub. Each call first ends the conversations whose lease has expired."""
+
+    def __init__(self, clock: Clock, rng: random.Random) -> None:
+        self._clock = clock
+        self._rng = rng
+        self._seats: dict[str, _Seat] = {}
+
+    def clear(self) -> None:
+        self._seats.clear()
+
+    # -- control plane -----------------------------------------------------
+
+    def seed(self, spec: SentinelSpec, *, tenant_id: str, project: ProjectRef | None) -> str:
+        """Add the seat with no wake queued; a pinned id already held raises ``ValueError``."""
+        sentinel_id = spec.sentinel_id or mint(SENTINEL_PREFIX, self._clock, self._rng)
+        if sentinel_id in self._seats:
+            raise ValueError(f"sentinel {sentinel_id} already exists")
+        self._seats[sentinel_id] = _Seat(
+            sentinel_id=sentinel_id,
+            tenant_id=tenant_id,
+            project=project,
+            spec=spec,
+            paused=spec.paused,
+            person_left=spec.person_left,
+        )
+        return sentinel_id
+
+    def tenant_of(self, sentinel_id: str) -> str:
+        return self._seat(sentinel_id).tenant_id
+
+    def queue(self, sentinel_id: str, spec: WakeSpec, *, project: ProjectRef | None) -> str:
+        seat = self._seat(sentinel_id)
+        wake = _Wake(
+            wake_id=spec.wake_id or mint(WAKE_PREFIX, self._clock, self._rng),
+            kind=spec.kind,
+            project=project,
+            subject=spec.subject,
+            summary=spec.summary,
+            queued_at=spec.queued_at or self._clock.now(),
+        )
+        if any(w.wake_id == wake.wake_id for w in seat.wakes):
+            raise ValueError(f"wake {wake.wake_id} already exists")
+        seat.queue(wake)
+        return wake.wake_id
+
+    def patch(self, sentinel_id: str, patch: SentinelPatch) -> None:
+        seat = self._seat(sentinel_id)
+        if patch.paused is not None:
+            seat.paused = patch.paused
+        if patch.person_left is not None:
+            seat.person_left = patch.person_left
+
+    def record(self, sentinel_id: str) -> SentinelRecord:
+        self._end_expired()
+        seat = self._seat(sentinel_id)
+        return SentinelRecord(
+            sentinel_id=sentinel_id,
+            wakes=[WakeRecord(wake_id=w.wake_id, state=w.state, outcome=w.outcome) for w in seat.wakes],
+            conversations=[
+                ConversationRecord(
+                    conversation_id=c.conversation_id,
+                    runner_id=c.runner_id,
+                    version=c.version,
+                    session_id=c.session_id,
+                    cause=c.cause,
+                    detail=c.detail,
+                )
+                for c in seat.conversations
+            ],
+        )
+
+    # -- the runner's calls ------------------------------------------------
+
+    def take(
+        self, runner: RunnerRow, *, harnesses: Sequence[RunnerCapability], counted_free: bool
+    ) -> SentinelTakeResponse:
+        """Offer the runner the free seat whose oldest wake has waited longest, and say why each other one waits."""
+        self._end_expired()
+        waiting = sorted(
+            (s for s in self._seats.values() if s.tenant_id == runner.tenant_id and s.queued()),
+            key=lambda s: s.queued()[0].queued_at,
+        )
+        reasons = {
+            s.sentinel_id: self._reason(s, runner, harnesses=harnesses, counted_free=counted_free) for s in waiting
+        }
+        chosen = next((s for s in waiting if reasons[s.sentinel_id] is WaitingReason.NEXT), None)
+        return SentinelTakeResponse(
+            conversation=None if chosen is None else self._open(chosen, runner),
+            waiting=[
+                SentinelWaiting(
+                    sentinel=s.spec.name,
+                    project=s.project,
+                    serves=_serving_entry(runner, s.project) is not None,
+                    reason=reasons[s.sentinel_id].value,
+                )
+                for s in waiting
+                if s is not chosen
+            ],
+        )
+
+    def renew(self, conversation_id: str, *, runner_id: str, version: int) -> SentinelRenewalResponse:
+        _, conversation = self._held(conversation_id, runner_id=runner_id, version=version)
+        conversation.expires_at = self._clock.now() + LEASE_LIFE
+        return SentinelRenewalResponse(expires_at=conversation.expires_at.isoformat())
+
+    def started(
+        self, conversation_id: str, *, wake_id: str, runner_id: str, version: int, session_id: str | None
+    ) -> SentinelStartedResponse:
+        seat, conversation = self._held(conversation_id, runner_id=runner_id, version=version)
+        wake = self._wake(seat, conversation, wake_id=wake_id)
+        if wake.limit_at is None:
+            wake.state = WakeState.STARTED
+            wake.limit_at = self._clock.now() + timedelta(seconds=seat.spec.event_time_limit_seconds)
+            conversation.session_id = session_id
+            seat.failed_starts.pop(runner_id, None)
+        return SentinelStartedResponse(limit_at=wake.limit_at.isoformat())
+
+    def closed(
+        self, conversation_id: str, *, wake_id: str, runner_id: str, version: int, outcome: str
+    ) -> SentinelClosedResponse:
+        """Close the wake and offer the seat's next, or say why to stop."""
+        seat, conversation = self._held(conversation_id, runner_id=runner_id, version=version)
+        wake = self._wake(seat, conversation, wake_id=wake_id)
+        if wake.answer is not None:
+            return wake.answer
+        if wake.state is not WakeState.STARTED:
+            raise _wake_not_in_hand(wake_id)
+        wake.state, wake.outcome = WakeState.CLOSED, outcome
+        if seat.paused:
+            wake.answer = SentinelClosedResponse(stop="paused")
+        elif seat.person_left:
+            wake.answer = SentinelClosedResponse(stop="person-left")
+        elif not seat.queued():
+            wake.answer = SentinelClosedResponse(stop="queue-empty")
+        else:
+            wake.answer = SentinelClosedResponse(next=self._offer(seat, conversation))
+        return wake.answer
+
+    def end(self, conversation_id: str, *, runner_id: str, version: int, cause: str, detail: str | None) -> None:
+        """End the conversation and free the seat; ending again for the same cause changes nothing."""
+        self._end_expired()
+        _, ended = self._found(conversation_id, runner_id=runner_id)
+        if ended.version == version and ended.cause == cause:
+            return
+        seat, conversation = self._held(conversation_id, runner_id=runner_id, version=version)
+        wake = seat.in_hand(conversation)
+        failed_start = cause == START_FAILED and (wake is None or wake.state is WakeState.OFFERED)
+        self._end(seat, conversation, cause=cause, detail=detail)
+        if failed_start:
+            earlier = seat.failed_starts.get(runner_id)
+            count = 1 if earlier is None else earlier.count + 1
+            # Past the fifth doubling the wait is at its longest, whatever the count.
+            wait = min(_FIRST_START_WAIT * 2 ** min(count - 1, 5), _LONGEST_START_WAIT)
+            seat.failed_starts[runner_id] = _FailedStarts(count=count, retry_at=self._clock.now() + wait)
+
+    # -- rules -------------------------------------------------------------
+
+    def _reason(
+        self, seat: _Seat, runner: RunnerRow, *, harnesses: Sequence[RunnerCapability], counted_free: bool
+    ) -> WaitingReason:
+        """Why the runner may not take the seat; ``NEXT`` when it may."""
+        entry = _serving_entry(runner, seat.project)
+        failed = seat.failed_starts.get(runner.runner_id)
+        session = seat.spec.session
+        if seat.paused:
+            return WaitingReason.PAUSED
+        if seat.person_left:
+            return WaitingReason.PERSON_LEFT
+        if seat.open_conversation() is not None:
+            return WaitingReason.HELD
+        if entry is None:
+            return WaitingReason.NOT_SERVED
+        if not session_runs_on(harnesses, session.session_harnesses, model=session.session_model):
+            return WaitingReason.CANNOT_RUN
+        if failed is not None and self._clock.now() < failed.retry_at:
+            return WaitingReason.START_FAILED
+        if entry.counts and not counted_free:
+            return WaitingReason.AGENTS_BUSY
+        if runner.paused:
+            return WaitingReason.RUNNER_BARRED
+        return WaitingReason.NEXT
+
+    def _open(self, seat: _Seat, runner: RunnerRow) -> SentinelConversation:
+        seat.version += 1
+        conversation = _Conversation(
+            conversation_id=mint(CONVERSATION_PREFIX, self._clock, self._rng),
+            runner_id=runner.runner_id,
+            version=seat.version,
+            expires_at=self._clock.now() + LEASE_LIFE,
+        )
+        seat.conversations.append(conversation)
+        return SentinelConversation(
+            conversation_id=conversation.conversation_id,
+            lease=SentinelLeaseView(version=conversation.version, expires_at=conversation.expires_at.isoformat()),
+            sentinel=SentinelSeatRef(id=seat.sentinel_id, name=seat.spec.name, project=seat.project),
+            session=seat.spec.session,
+            instructions=seat.spec.instructions,
+            wake=self._offer(seat, conversation),
+            event_time_limit_seconds=seat.spec.event_time_limit_seconds,
+            hub_access=seat.spec.hub_access,
+        )
+
+    def _offer(self, seat: _Seat, conversation: _Conversation) -> SentinelWake:
+        wake, *behind = seat.queued()
+        wake.state, wake.conversation_id = WakeState.OFFERED, conversation.conversation_id
+        return SentinelWake(
+            wake_id=wake.wake_id,
+            kind=wake.kind,
+            project=wake.project,
+            subject=wake.subject,
+            summary=wake.summary,
+            queued_at=wake.queued_at.isoformat(),
+            queued_behind=len(behind),
+        )
+
+    def _end(self, seat: _Seat, conversation: _Conversation, *, cause: str, detail: str | None = None) -> None:
+        wake = seat.in_hand(conversation)
+        if wake is not None and wake.state is WakeState.STARTED:
+            wake.state, wake.outcome = WakeState.CLOSED, cause if cause in _CUTTING_CAUSES else RUNNER_LOST
+        elif wake is not None:
+            wake.state, wake.conversation_id = WakeState.QUEUED, None
+        conversation.cause, conversation.detail = cause, detail
+
+    def _end_expired(self) -> None:
+        now = self._clock.now()
+        for seat in self._seats.values():
+            conversation = seat.open_conversation()
+            if conversation is not None and conversation.expires_at <= now:
+                self._end(seat, conversation, cause=RUNNER_LOST)
+
+    def _seat(self, sentinel_id: str) -> _Seat:
+        seat = self._seats.get(sentinel_id)
+        if seat is None:
+            raise LookupError(f"unknown sentinel {sentinel_id}")
+        return seat
+
+    def _found(self, conversation_id: str, *, runner_id: str) -> tuple[_Seat, _Conversation]:
+        for seat in self._seats.values():
+            for conversation in seat.conversations:
+                if conversation.conversation_id == conversation_id and conversation.runner_id == runner_id:
+                    return seat, conversation
+        raise SentinelRefusal(
+            404, "conversation-not-found", "Conversation not found", f"unknown conversation {conversation_id}"
+        )
+
+    def _held(self, conversation_id: str, *, runner_id: str, version: int) -> tuple[_Seat, _Conversation]:
+        """The conversation while the runner holds its lease at ``version``."""
+        self._end_expired()
+        seat, conversation = self._found(conversation_id, runner_id=runner_id)
+        if conversation.cause is not None or conversation.version != version:
+            raise SentinelRefusal(409, "lease-lost", "Lease lost", "the runner no longer holds the sentinel")
+        return seat, conversation
+
+    @staticmethod
+    def _wake(seat: _Seat, conversation: _Conversation, *, wake_id: str) -> _Wake:
+        """The wake, offered to this conversation at some time."""
+        for wake in seat.wakes:
+            if wake.wake_id == wake_id and wake.conversation_id == conversation.conversation_id:
+                return wake
+        raise _wake_not_in_hand(wake_id)

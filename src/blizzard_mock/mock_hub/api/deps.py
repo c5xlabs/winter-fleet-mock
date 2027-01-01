@@ -313,6 +313,51 @@ class RunnerBindingBody(MirroredWireBody):
     workspace_id: str
 
 
+class SentinelBindingBody(MirroredWireBody):
+    """Mirrors ``winter_fleet.wire.runner.SentinelBinding`` field-for-field."""
+
+    serves: str
+    project: str | None = None
+    counts: bool = False
+
+
+class SentinelTakeBody(MirroredWireBody):
+    """Mirrors ``winter_fleet.wire.sentinel_lease.SentinelTakeRequest``, as each body below does its namesake there."""
+
+    harnesses: list[RunnerCapabilityBody] = Field(default_factory=list[RunnerCapabilityBody])
+    counted_free: bool = False
+
+
+class LeaseVersionBody(MirroredWireBody):
+    version: int
+
+
+class SentinelStartedBody(LeaseVersionBody):
+    session_id: str | None = None
+    at: str | None = None
+
+
+class SentinelClosedBody(LeaseVersionBody):
+    outcome: Literal["finished", "time-limit", "usage-limit"]
+
+
+class SentinelEndBody(LeaseVersionBody):
+    cause: Literal[
+        "queue-empty",
+        "rotated",
+        "held-back",
+        "paused",
+        "person-left",
+        "time-limit",
+        "usage-limit",
+        "start-failed",
+        "runner-stopped",
+        "scope-changed",
+        "removed",
+    ]
+    detail: str | None = Field(default=None, max_length=2000)
+
+
 class RunnerDecliningBody(MirroredWireBody):
     """Mirrors ``winter_fleet.wire.runner.RunnerDeclining`` field-for-field — one throttle saying no."""
 
@@ -380,6 +425,8 @@ class RunnerRegistrationBody(MirroredWireBody):
     projects: list[str] | None = None
     # The projects it serves through its host's workspaces; sent, they replace ``projects`` as the declaration.
     bindings: list[RunnerBindingBody] | None = None
+    # The sentinels the runner serves; ``None`` or ``[]`` serves none.
+    sentinels: list[SentinelBindingBody] | None = None
     # The host subscription slug every binding spends.
     subscription: str | None = None
     # The agents the runner runs at once, shared by every binding; ``None`` from a runner that predates it.

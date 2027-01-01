@@ -23,6 +23,10 @@ HOST_PREFIX = "hs"
 TENANT_PREFIX = "ten"
 #: A project's hub-minted id prefix — kept in step by hand with the real ``IdPrefix.PROJECT``.
 PROJECT_PREFIX = "proj"
+#: The hub-minted id prefixes of a sentinel, a wake and a conversation, kept in step by hand with the real ``IdPrefix``.
+SENTINEL_PREFIX = "sen"
+WAKE_PREFIX = "wk"
+CONVERSATION_PREFIX = "snc"
 
 
 def seeded_rng(seed: int | None) -> random.Random:
