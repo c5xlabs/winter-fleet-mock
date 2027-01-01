@@ -137,6 +137,9 @@ jobs:
           BLIZZARD_SOURCE: ${{ github.workspace }}/blizzard
           BLIZZARD_RUNNER_BIN: ${{ github.workspace }}/blizzard/.venv/bin/blizzard-runner
           BLIZZARD_MOCK_WINTER_SOURCE: ${{ github.workspace }}/winter
+          # That winter commit is the last with the Python CLI and refuses uv 0.14, which blizzard requires. This makes uv
+          # ignore the version limits both declare.
+          UV_NO_CONFIG: "1"
 
   process-ref-lint:
     name: process-reference lint
