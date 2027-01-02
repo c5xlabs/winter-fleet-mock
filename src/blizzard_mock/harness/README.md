@@ -521,14 +521,79 @@ rotations racing the same lock without corrupting the file.
 
 ## Restricted Claude turns
 
-With `--tools` or `--strict-mcp-config`, the fenced Claude facade interprets a single JSON request on stdin instead
-of executing Python. Place the fence marker above the empty working directory. For example, on launch or resume:
+With `--tools` or `--strict-mcp-config`, as a runner launches a sentinel, the Claude facade runs no Python. It plays the
+steps it finds in the prompt, a JSON list in one `<behavior-script>` block, each tag alone on its line. The rest of the
+prompt is the definition's instructions and the wake, as the runner sends them:
+
+```text
+Decide each proposal that is raised.
+
+<behavior-script>
+[
+  {"say": "Reading {{wake.subject.id}}."},
+  {"winter": ["garden-proposal", "get", "{{wake.subject.id}}", "--json"], "as": "proposal"},
+  {"stall": 2},
+  {"winter": ["sentinel", "report"], "stdin": "Read {{proposal.title}}."},
+  {"say": "Done."}
+]
+</behavior-script>
+
+Wake: Proposal raised
+Kind: garden.proposal.raised
+Project: toy
+Subject: proposal gprop_7 (gprop_7)
+Queued at: 2026-10-01T00:00:00Z
+Waiting behind it: 0
+```
+
+| Step                                                     | What the session does                                                                                                                                                                                                                                  |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{"say": "…"}`                                           | Replies with a text. The last one is the turn's result.                                                                                                                                                                                                |
+| `{"winter": ["…"], "stdin": "…", "as": "name"}`          | Calls `mcp__winter__winter` with these arguments and waits for its answer. `stdin` and `as` are optional. A command that fails does not end the turn.                                                                                                  |
+| `{"stall": 5}` or `{"stall": "forever"}`                 | Waits that many seconds, or until killed. As the first step, the model has not replied yet.                                                                                                                                                            |
+| `{"refuse": "authentication"}`                           | Prints the provider's refusal as the CLI does, and exits 1. As the first step, the session fails to start. `"usage_limit"` is the other refusal.                                                                                                       |
+| `{"report_tool": "Bash"}`                                | Adds a tool to the ones the opening event names, wherever the step stands. The tool cannot be called.                                                                                                                                                  |
+
+Any step but `report_tool` may add `"when": {"{{proposal.title}}": "Tidy the parser"}`. It is played only when every text
+on the left, once filled in, is the one on the right, so one script can treat two events differently.
+
+`{{…}}` in a text, an argument or a `stdin` is replaced by a value, by its dotted path; a number picks from a list:
+
+- `wake.summary`, `wake.kind`, `wake.project`, `wake.subject.kind`, `wake.subject.id`, `wake.queued_at` and
+  `wake.waiting_behind_it` come from the wake.
+- A name given with `as` is what the command printed on standard output, read as JSON when it is JSON, and as text
+  otherwise. So `{{proposal.findings.0}}` needs the command's `--json`.
+
+A value that is missing ends the turn with an error that names it. A script that cannot be read exits 1 before the
+opening event, with the reason on standard error. A prompt with no script gets one plain reply.
+
+The stream carries the opening event, then each message as it happens, then the result with the turn's whole usage. A
+reply or a tool call is printed before the step it starts, since a runner answers no command until the model has
+replied. The same messages go to the session's transcript, line by line, under `WR_TRANSCRIPTS_ROOT` when it is set,
+else `$CLAUDE_CONFIG_DIR/projects`, else beside the fence marker.
+
+**An expired sign-in.** While `$CLAUDE_CONFIG_DIR/.blizzard-mock-sign-in-expired` exists, every restricted turn is
+refused as `{"refuse": "authentication"}` does, whatever its prompt says. Create the file to expire the host's sign-in,
+and delete it to sign in again.
+
+**On a runner host.** A sentinel's session gets few variables, so a real runner needs:
+
+- `BLIZZARD_MOCK_HARNESS_FENCE=1` in the runner's own environment, named in both the runner's `worker.env_passthrough`
+  and its `sentinel_env`. Its `worker.env` cannot set a `BLIZZARD_` name.
+- The fence marker in the runner's data directory or above it, since the session runs in
+  `<runner data>/sentinels/<conversation id>/`.
+- Where transcripts go, known to both sides: `CLAUDE_CONFIG_DIR` in the runner's environment and in
+  `worker.env_passthrough`, or, when the runner sets `transcripts_root`, the same path as `WR_TRANSCRIPTS_ROOT` in the
+  runner's environment and in both lists. The expired sign-in needs `CLAUDE_CONFIG_DIR` in either case.
+
+A prompt that is nothing but one JSON request makes that single call instead, with no transcript and no reply before it:
 
 ```json
 {"tool":"mcp__winter__winter","input":{"args":["chunk","list"],"stdin":""}}
 ```
 
-The stream opens with the built-ins from `--tools` and tools discovered over stdio from `--mcp-config`. Only discovered
-MCP tools named in `--allowedTools` are invoked. Their text comes back in `result.result`. Built-ins are reported only;
-`{"tool":"Bash","input":{"command":"ls"}}` returns `Tool unavailable: Bash`. Add `,Bash` to `--tools` to test a
-session reporting an extra tool.
+Its text comes back in `result.result`. The opening event names the built-ins from `--tools` and the tools discovered
+over stdio from `--mcp-config`. Only discovered tools named in `--allowedTools` can be called, so a request for `Bash`
+returns `Tool unavailable: Bash`.
+
+Tests: `tests/test_claude_sentinel_script.py` for the steps, and `tests/test_claude_tools.py` for the single request.
