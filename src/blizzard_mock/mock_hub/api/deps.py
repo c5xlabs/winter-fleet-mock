@@ -339,6 +339,7 @@ class SentinelStartedBody(LeaseVersionBody):
 
 class SentinelClosedBody(LeaseVersionBody):
     outcome: Literal["finished", "time-limit", "usage-limit"]
+    notes_revision: int | None = Field(default=None, ge=0)
 
 
 class SentinelEndBody(LeaseVersionBody):

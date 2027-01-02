@@ -30,12 +30,14 @@ class Held:
 
 @dataclass
 class HeldConversation:
-    """A sentinel conversation the driver took: its lease version, the wake last handed over, and the first place the
-    hub has no turn at. Its token is only in the take's answer, never held here."""
+    """A sentinel conversation the driver took: its lease version, the wake last handed over, the first place the hub
+    has no turn at, and the revision of the notes it opened with. Its token is only in the take's answer, never held
+    here."""
 
     version: int
     wake_id: str
     next_seq: int = 0
+    notes_revision: int | None = None
 
 
 class RegisterBody(BaseModel):
@@ -85,10 +87,12 @@ class StartWakeBody(RenewConversationBody):
 
 
 class CloseWakeBody(RenewConversationBody):
-    """POST /_drive/close-wake: the turn ended, on the wake last handed over by default."""
+    """POST /_drive/close-wake: the turn ended, on the wake last handed over by default. ``notes_revision`` is sent as
+    given, ``null`` included; left out, it is that of the notes the conversation opened with."""
 
     wake_id: str | None = None
     outcome: str = "finished"
+    notes_revision: int | None = None
 
 
 class ShipTurnsBody(RenewConversationBody):

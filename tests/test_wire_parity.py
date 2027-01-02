@@ -419,6 +419,7 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
             {
                 "awaiting_external_merge",
                 "accountable",
+                "reports",
                 "accountable_history",
                 "awaiting_person",
                 "awaiting_runner",
@@ -465,7 +466,8 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
     "ExternalSubscriptionUsageWindowView": ("ExternalSubscriptionUsageWindowView", frozenset()),
     "FindingView": ("FindingView", frozenset()),
     "GardenProposalClosureView": ("GardenProposalClosureView", frozenset()),
-    "GardenProposalView": ("GardenProposalView", frozenset()),
+    # The mock keeps no reports; the real field is optional.
+    "GardenProposalView": ("GardenProposalView", frozenset({"reports"})),
     "GardenProposalsPageView": ("GardenProposalsPageView", frozenset()),
     "GraphArtifact": ("GraphArtifact", frozenset()),
     "HostAddResponse": ("HostAddResponse", frozenset()),
@@ -511,6 +513,8 @@ _MIRRORED: dict[str, tuple[str, frozenset[str]]] = {
     # Scopes are the deployment's global vocabulary in the mock, held in no project.
     "ScopeView": ("ScopeView", frozenset({"project_id", "project_slug", "project_name"})),
     "NodeSessionConfig": ("NodeSessionConfig", frozenset()),
+    "NotesConflictView": ("NotesConflictView", frozenset()),
+    "SentinelNotesView": ("SentinelNotesView", frozenset()),
     "ProjectRef": ("ProjectRef", frozenset()),
     "SentinelBindingView": ("SentinelBindingView", frozenset()),
     "SentinelClosedResponse": ("SentinelClosedResponse", frozenset()),
@@ -840,7 +844,7 @@ def test_sentinel_answers_parse_as_the_real_wire_models() -> None:
     hub, runner = sentinel_stack(clock)
     project = {"sentinel_id": "sen_two", "name": "second", "project": "default"}
     subject = {"kind": "chunk", "id": "ch_1", "name": "a chunk"}
-    seed_sentinel(hub, wakes=[{"subject": subject, "project": "default"}, {}])
+    seeded = seed_sentinel(hub, notes="seeded", wakes=[{"subject": subject, "project": "default"}, {}])
     seed_sentinel(hub, **project, wakes=[{}])
     entries = [{"serves": "tenant"}, {"serves": "project", "project": "nowhere", "counts": True}]
     registered = drive(runner, "register", sentinels=entries)["response"]
@@ -850,7 +854,10 @@ def test_sentinel_answers_parse_as_the_real_wire_models() -> None:
     started = drive(runner, "start-wake", **held)["response"]
     shipped = drive(runner, "ship-turns", **held)["response"]
     renewed = drive(runner, "renew-conversation", **held)["response"]
-    followed = drive(runner, "close-wake", **held)["response"]
+    notes = {"notes": "theirs", "saved_notes": "mine"}
+    hub.patch(f"/_seed/sentinels/{seeded['sentinel_id']}", json=notes).raise_for_status()
+    conflicted = drive(runner, "close-wake", **held)["response"]
+    followed = drive(runner, "close-wake", **held, notes_revision=2)["response"]
     drive(runner, "start-wake", **held)
     stopped = drive(runner, "close-wake", **held)["response"]
     lost = drive(runner, "renew-conversation", **held, version=99)["response"]
@@ -864,6 +871,7 @@ def test_sentinel_answers_parse_as_the_real_wire_models() -> None:
         ("SentinelStartedResponse", started),
         ("SentinelTurnsResponse", shipped),
         ("SentinelRenewalResponse", renewed),
+        ("SentinelClosedResponse", conflicted),
         ("SentinelClosedResponse", followed),
         ("SentinelClosedResponse", stopped),
         ("WakeNotInHandProblem", not_in_hand),

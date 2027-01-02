@@ -87,7 +87,12 @@ def close_wake(
     conversation_id: str, wake_id: str, body: SentinelClosedBody, runner_id: Principal, service: Service
 ) -> SentinelClosedResponse:
     return service.sentinels.closed(
-        conversation_id, wake_id=wake_id, runner_id=runner_id, version=body.version, outcome=body.outcome
+        conversation_id,
+        wake_id=wake_id,
+        runner_id=runner_id,
+        version=body.version,
+        outcome=body.outcome,
+        notes_revision=body.notes_revision,
     )
 
 
