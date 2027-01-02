@@ -77,7 +77,11 @@ def test_a_runner_takes_a_seat_works_its_queue_and_gives_it_up(
     again = drive(runner, "close-wake", **held, wake_id=seeded["wake_ids"][0])["response"]
     assert again == followed
     drive(runner, "start-wake", **held)
-    assert drive(runner, "close-wake", **held)["response"] == {"next": None, "stop": "queue-empty"}
+    assert drive(runner, "close-wake", **held)["response"] == {
+        "next": None,
+        "notes_conflict": None,
+        "stop": "queue-empty",
+    }
 
     assert drive(runner, "end-conversation", **held)["status"] == 204
     assert drive(runner, "end-conversation", **held)["status"] == 204
@@ -86,6 +90,58 @@ def test_a_runner_takes_a_seat_works_its_queue_and_gives_it_up(
     assert _states(hub, seeded["sentinel_id"]) == [("closed", "finished")] * 2
     hub.post(f"/_seed/sentinels/{seeded['sentinel_id']}/wakes", json={}).raise_for_status()
     assert _take(runner)["lease"]["version"] == 2
+
+
+def _patch(hub: TestClient, sentinel_id: str, **changes: str) -> dict[str, Any]:
+    response = hub.patch(f"/_seed/sentinels/{sentinel_id}", json=changes)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _notes(hub: TestClient, sentinel_id: str) -> tuple[str, int]:
+    notes = hub.get(f"/_seed/sentinels/{sentinel_id}").json()["notes"]
+    return notes["text"], notes["revision"]
+
+
+def test_a_finished_wake_keeps_its_notes_and_a_cut_short_one_drops_them(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    sentinel_id = seed_sentinel(hub, notes="seeded", wakes=[{}, {}])["sentinel_id"]
+    taken = _take(runner)
+    assert taken["notes"] == {"text": "seeded", "revision": 1}
+    held = {"conversation_id": taken["conversation_id"]}
+    assert hub.patch(f"/_seed/sentinels/{sentinel_id}", json={"saved_notes": "early"}).status_code == 409
+    drive(runner, "start-wake", **held)
+    _patch(hub, sentinel_id, saved_notes="kept")
+    assert _notes(hub, sentinel_id) == ("seeded", 1)
+    drive(runner, "close-wake", **held)
+    assert _notes(hub, sentinel_id) == ("kept", 2)
+    drive(runner, "start-wake", **held)
+    _patch(hub, sentinel_id, saved_notes="dropped")
+    drive(runner, "close-wake", **held, outcome="time-limit")
+    assert _notes(hub, sentinel_id) == ("kept", 2)
+
+
+def test_a_correction_made_meanwhile_answers_the_conflict_and_leaves_the_wake_open(
+    stack: tuple[TestClient, TestClient],
+) -> None:
+    hub, runner = stack
+    sentinel_id = seed_sentinel(hub, notes="seeded", wakes=[{}, {}])["sentinel_id"]
+    held = {"conversation_id": _take(runner)["conversation_id"]}
+    drive(runner, "start-wake", **held)
+    _patch(hub, sentinel_id, saved_notes="mine", notes="theirs")
+    conflict = {"text": "theirs", "revision": 2, "saved_text": "mine"}
+    for _ in range(2):
+        answer = drive(runner, "close-wake", **held)["response"]
+        assert answer == {"next": None, "stop": None, "notes_conflict": conflict}
+    assert _states(hub, sentinel_id)[0] == ("started", None)
+    _patch(hub, sentinel_id, saved_notes="both")
+    assert drive(runner, "close-wake", **held, notes_revision=2)["response"]["next"] is not None
+    assert _notes(hub, sentinel_id) == ("both", 3)
+
+    drive(runner, "start-wake", **held)
+    _patch(hub, sentinel_id, saved_notes="mine again", notes="theirs again")
+    assert drive(runner, "close-wake", **held, notes_revision=None)["response"]["stop"] == "queue-empty"
+    assert _notes(hub, sentinel_id) == ("theirs again", 4)
 
 
 def test_calls_the_runner_may_not_make_are_refused(stack: tuple[TestClient, TestClient], clock: FixedClock) -> None:
@@ -179,7 +235,7 @@ def test_closing_says_paused_before_person_left_before_queue_empty(stack: tuple[
         drive(runner, "start-wake", **held)
         patch = {key: True for key in ("paused", "person_left") if key not in left_out}
         hub.patch(f"/_seed/sentinels/{seeded['sentinel_id']}", json=patch).raise_for_status()
-        assert drive(runner, "close-wake", **held)["response"] == {"next": None, "stop": stop}
+        assert drive(runner, "close-wake", **held)["response"] == {"next": None, "notes_conflict": None, "stop": stop}
 
 
 def test_take_offers_the_longest_waiting_seat_and_says_why_the_others_wait(

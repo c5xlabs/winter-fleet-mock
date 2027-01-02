@@ -21,11 +21,13 @@ from blizzard_mock.mock_hub.domain.matching import session_runs_on
 from blizzard_mock.mock_hub.domain.state import RunnerCapability, RunnerRow, SentinelEntry, repeated_projects
 from blizzard_mock.mock_hub.domain.wire import (
     NodeSessionConfig,
+    NotesConflictView,
     ProjectRef,
     SentinelClosedResponse,
     SentinelConversation,
     SentinelHubAccess,
     SentinelLeaseView,
+    SentinelNotesView,
     SentinelRenewalResponse,
     SentinelSeatRef,
     SentinelStartedResponse,
@@ -94,7 +96,7 @@ class WakeSpec(BaseModel):
 
 class SentinelSpec(BaseModel):
     """``POST /_seed/sentinels``: one sentinel with one seat, the tenant's or that of the ``project`` it names by id or
-    slug. ``hub_access`` false answers its conversations without a token."""
+    slug. ``hub_access`` false answers its conversations without a token. ``notes`` are the seat's, at revision 1."""
 
     sentinel_id: str | None = None
     name: str = "sentinel-mock"
@@ -102,6 +104,7 @@ class SentinelSpec(BaseModel):
     project: str | None = None
     session: NodeSessionConfig = Field(default_factory=NodeSessionConfig)
     instructions: str = ""
+    notes: str | None = None
     event_time_limit_seconds: int = Field(default=1800, gt=0)
     hub_access: bool = True
     paused: bool = False
@@ -110,10 +113,13 @@ class SentinelSpec(BaseModel):
 
 
 class SentinelPatch(BaseModel):
-    """``PATCH /_seed/sentinels/{sentinel_id}``: the fields sent replace the seat's."""
+    """``PATCH /_seed/sentinels/{sentinel_id}``: the fields sent replace the seat's. ``notes`` is a person's correction,
+    and ``saved_notes`` what the sentinel saves in the wake it has started."""
 
     paused: bool | None = None
     person_left: bool | None = None
+    notes: str | None = None
+    saved_notes: str | None = None
 
 
 class WakeRecord(BaseModel):
@@ -146,9 +152,11 @@ class ConversationRecord(BaseModel):
 
 
 class SentinelRecord(BaseModel):
-    """What a scenario reads back of a seat: every wake in queue order and every conversation, oldest first."""
+    """What a scenario reads back of a seat: its notes, every wake in queue order and every conversation, oldest
+    first."""
 
     sentinel_id: str
+    notes: SentinelNotesView
     wakes: list[WakeRecord]
     conversations: list[ConversationRecord]
 
@@ -167,6 +175,8 @@ class _Wake:
     limit_at: datetime | None = None
     outcome: str | None = None
     answer: SentinelClosedResponse | None = None
+    #: The notes saved in it, which a close as ``finished`` makes the seat's.
+    saved_notes: str | None = None
 
 
 @dataclass(kw_only=True)
@@ -201,6 +211,9 @@ class _Seat:
     paused: bool
     person_left: bool
     version: int = 0
+    notes: SentinelNotesView = field(default_factory=SentinelNotesView)
+    #: The revision of the last correction a person made, 0 before any.
+    corrected_at: int = 0
     wakes: list[_Wake] = field(default_factory=list[_Wake])
     conversations: list[_Conversation] = field(default_factory=list[_Conversation])
     failed_starts: dict[str, _FailedStarts] = field(default_factory=dict[str, _FailedStarts])
@@ -221,6 +234,9 @@ class _Seat:
             ),
             None,
         )
+
+    def write_notes(self, text: str) -> None:
+        self.notes = SentinelNotesView(text=text, revision=self.notes.revision + 1)
 
     def queue(self, wake: _Wake) -> None:
         """Keep the wakes in queue order; those queued at one instant stay in the order they were added."""
@@ -265,7 +281,7 @@ class SentinelSeats:
         sentinel_id = spec.sentinel_id or mint(SENTINEL_PREFIX, self._clock, self._rng)
         if sentinel_id in self._seats:
             raise ValueError(f"sentinel {sentinel_id} already exists")
-        self._seats[sentinel_id] = _Seat(
+        seat = self._seats[sentinel_id] = _Seat(
             sentinel_id=sentinel_id,
             tenant_id=tenant_id,
             project=project,
@@ -273,6 +289,8 @@ class SentinelSeats:
             paused=spec.paused,
             person_left=spec.person_left,
         )
+        if spec.notes is not None:
+            seat.write_notes(spec.notes)
         return sentinel_id
 
     def tenant_of(self, sentinel_id: str) -> str:
@@ -294,7 +312,18 @@ class SentinelSeats:
         return wake.wake_id
 
     def patch(self, sentinel_id: str, patch: SentinelPatch) -> None:
+        """Change the seat; saving notes while it has no started wake raises ``ValueError``."""
+        self._end_expired()
         seat = self._seat(sentinel_id)
+        if patch.saved_notes is not None:
+            conversation = seat.open_conversation()
+            wake = None if conversation is None else seat.in_hand(conversation)
+            if wake is None or wake.state is not WakeState.STARTED:
+                raise ValueError(f"sentinel {sentinel_id} has no started wake to save notes in")
+            wake.saved_notes = patch.saved_notes
+        if patch.notes is not None:
+            seat.write_notes(patch.notes)
+            seat.corrected_at = seat.notes.revision
         if patch.paused is not None:
             seat.paused = patch.paused
         if patch.person_left is not None:
@@ -305,6 +334,7 @@ class SentinelSeats:
         seat = self._seat(sentinel_id)
         return SentinelRecord(
             sentinel_id=sentinel_id,
+            notes=seat.notes,
             wakes=[WakeRecord(wake_id=w.wake_id, state=w.state, outcome=w.outcome) for w in seat.wakes],
             conversations=[
                 ConversationRecord(
@@ -384,15 +414,31 @@ class SentinelSeats:
         return SentinelStartedResponse(limit_at=wake.limit_at.isoformat())
 
     def closed(
-        self, conversation_id: str, *, wake_id: str, runner_id: str, version: int, outcome: str
+        self,
+        conversation_id: str,
+        *,
+        wake_id: str,
+        runner_id: str,
+        version: int,
+        outcome: str,
+        notes_revision: int | None,
     ) -> SentinelClosedResponse:
-        """Close the wake and offer the seat's next, or say why to stop."""
+        """Close the wake and offer the seat's next, or say why to stop. One that finished makes the notes saved in it
+        the seat's. When a person corrected them after ``notes_revision`` the wake stays open and the answer is the
+        conflict; no ``notes_revision`` keeps the seat's notes."""
         seat, conversation = self._held(conversation_id, runner_id=runner_id, version=version)
         wake = self._wake(seat, conversation, wake_id=wake_id)
         if wake.answer is not None:
             return wake.answer
         if wake.state is not WakeState.STARTED:
             raise _wake_not_in_hand(wake_id)
+        if outcome == "finished" and wake.saved_notes is not None and notes_revision is not None:
+            if seat.corrected_at > notes_revision:
+                conflict = NotesConflictView(
+                    text=seat.notes.text, revision=seat.notes.revision, saved_text=wake.saved_notes
+                )
+                return SentinelClosedResponse(notes_conflict=conflict)
+            seat.write_notes(wake.saved_notes)
         wake.state, wake.outcome = WakeState.CLOSED, outcome
         if seat.paused:
             wake.answer = SentinelClosedResponse(stop="paused")
@@ -501,6 +547,7 @@ class SentinelSeats:
             sentinel=SentinelSeatRef(id=seat.sentinel_id, name=seat.spec.name, project=seat.project),
             session=seat.spec.session,
             instructions=seat.spec.instructions,
+            notes=seat.notes,
             wake=self._offer(seat, conversation),
             event_time_limit_seconds=seat.spec.event_time_limit_seconds,
             hub_access=(

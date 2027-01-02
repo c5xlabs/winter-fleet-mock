@@ -264,17 +264,20 @@ def seed_wake(sentinel_id: str, spec: WakeSpec, service: Annotated[MockHubServic
 def seed_patch_sentinel(
     sentinel_id: str, patch: SentinelPatch, service: Annotated[MockHubService, Depends(get_service)]
 ) -> object:
-    """Test-control only: pauses or resumes the sentinel, or has its person leave or return."""
+    """Test-control only: pauses or resumes the sentinel, has its person leave or return, corrects its notes as a person
+    does, or saves notes as the sentinel does."""
     try:
         service.sentinels.patch(sentinel_id, patch)
         return service.sentinels.record(sentinel_id)
     except LookupError as exc:
         return JSONResponse(status_code=404, content={"detail": str(exc)})
+    except ValueError as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 @seed_router.get("/sentinels/{sentinel_id}")
 def read_sentinel(sentinel_id: str, service: Annotated[MockHubService, Depends(get_service)]) -> object:
-    """Test-control only: the seat's wakes and conversations as the hub holds them."""
+    """Test-control only: the seat's notes, wakes and conversations as the hub holds them."""
     try:
         return service.sentinels.record(sentinel_id)
     except LookupError as exc:

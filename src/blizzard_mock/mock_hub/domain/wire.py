@@ -913,12 +913,20 @@ class SentinelHubAccess(BaseModel):
     hub_url: str
 
 
+class SentinelNotesView(BaseModel):
+    """Mirrors ``winter_fleet.wire.sentinel_notes.SentinelNotesView``."""
+
+    text: str = ""
+    revision: int = 0
+
+
 class SentinelConversation(BaseModel):
     conversation_id: str
     lease: SentinelLeaseView
     sentinel: SentinelSeatRef
     session: NodeSessionConfig
     instructions: str
+    notes: SentinelNotesView = Field(default_factory=SentinelNotesView)
     wake: SentinelWake
     event_time_limit_seconds: int
     hub_access: SentinelHubAccess | None = None
@@ -944,8 +952,15 @@ class SentinelStartedResponse(BaseModel):
     limit_at: str
 
 
+class NotesConflictView(BaseModel):
+    text: str
+    revision: int
+    saved_text: str
+
+
 class SentinelClosedResponse(BaseModel):
     next: SentinelWake | None = None
+    notes_conflict: NotesConflictView | None = None
     stop: str | None = None
 
 
