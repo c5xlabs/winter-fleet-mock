@@ -144,6 +144,29 @@ def test_a_correction_made_meanwhile_answers_the_conflict_and_leaves_the_wake_op
     assert _notes(hub, sentinel_id) == ("theirs again", 4)
 
 
+def test_a_correction_that_changes_nothing_is_no_conflict(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    sentinel_id = seed_sentinel(hub, notes="seeded", wakes=[{}])["sentinel_id"]
+    held = {"conversation_id": _take(runner)["conversation_id"]}
+    drive(runner, "start-wake", **held)
+    _patch(hub, sentinel_id, saved_notes="mine", notes="seeded")
+    assert _notes(hub, sentinel_id) == ("seeded", 1)
+    assert drive(runner, "close-wake", **held)["response"]["stop"] == "queue-empty"
+    assert _notes(hub, sentinel_id) == ("mine", 2)
+
+
+def test_a_close_names_a_revision_the_notes_have_reached(stack: tuple[TestClient, TestClient]) -> None:
+    hub, runner = stack
+    seed_sentinel(hub, notes="seeded", wakes=[{}])
+    conversation = _take(runner)
+    held = {"conversation_id": conversation["conversation_id"]}
+    drive(runner, "start-wake", **held)
+    _patch(hub, conversation["sentinel"]["id"], saved_notes="mine")
+    assert drive(runner, "close-wake", **held, notes_revision=-1)["status"] == 422
+    ahead = drive(runner, "close-wake", **held, notes_revision=99)["response"]["notes_conflict"]
+    assert ahead == {"text": "seeded", "revision": 1, "saved_text": "mine"}
+
+
 def test_calls_the_runner_may_not_make_are_refused(stack: tuple[TestClient, TestClient], clock: FixedClock) -> None:
     hub, runner = stack
     seed_sentinel(hub, wakes=[{}])

@@ -321,7 +321,8 @@ class SentinelSeats:
             if wake is None or wake.state is not WakeState.STARTED:
                 raise ValueError(f"sentinel {sentinel_id} has no started wake to save notes in")
             wake.saved_notes = patch.saved_notes
-        if patch.notes is not None:
+        # Correcting notes with the text they already have changes nothing.
+        if patch.notes is not None and (seat.notes.revision == 0 or patch.notes != seat.notes.text):
             seat.write_notes(patch.notes)
             seat.corrected_at = seat.notes.revision
         if patch.paused is not None:
@@ -433,7 +434,7 @@ class SentinelSeats:
         if wake.state is not WakeState.STARTED:
             raise _wake_not_in_hand(wake_id)
         if outcome == "finished" and wake.saved_notes is not None and notes_revision is not None:
-            if seat.corrected_at > notes_revision:
+            if seat.corrected_at > notes_revision or notes_revision > seat.notes.revision > 0:
                 conflict = NotesConflictView(
                     text=seat.notes.text, revision=seat.notes.revision, saved_text=wake.saved_notes
                 )
