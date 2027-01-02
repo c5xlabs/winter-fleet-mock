@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
 
@@ -150,7 +151,9 @@ class MockRunnerService:
         conversation = body.get("conversation")
         if status == 200 and conversation is not None:
             self._conversations[conversation["conversation_id"]] = HeldConversation(
-                version=conversation["lease"]["version"], wake_id=conversation["wake"]["wake_id"]
+                version=conversation["lease"]["version"],
+                wake_id=conversation["wake"]["wake_id"],
+                notes_revision=conversation.get("notes", {}).get("revision"),
             )
         return self._observed(status, body)
 
@@ -182,15 +185,24 @@ class MockRunnerService:
         return self._observed(*self._gw.start_wake(conversation_id, wake_id=lease.wake_id, body=body))
 
     def close_wake(
-        self, conversation_id: str, *, version: int | None, wake_id: str | None, outcome: str
+        self,
+        conversation_id: str,
+        *,
+        version: int | None,
+        wake_id: str | None,
+        outcome: str,
+        notes: Mapping[str, int | None],
     ) -> dict[str, Any]:
-        """Close a wake, and hold the next one answered."""
+        """Close a wake, and hold the next one answered. ``notes`` is the ``notes_revision`` to send in place of the one
+        held, or empty."""
         self._apply_delay(None)
         lease = self._lease(conversation_id, version=version, wake_id=wake_id)
         if lease is None:
             return self._not_taken(conversation_id)
         status, body = self._gw.close_wake(
-            conversation_id, wake_id=lease.wake_id, body={"version": lease.version, "outcome": outcome}
+            conversation_id,
+            wake_id=lease.wake_id,
+            body={"version": lease.version, "outcome": outcome, "notes_revision": lease.notes_revision, **notes},
         )
         held = self._conversations.get(conversation_id)
         if status == 200 and held is not None and body.get("next") is not None:

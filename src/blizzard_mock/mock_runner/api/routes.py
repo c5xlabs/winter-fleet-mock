@@ -136,7 +136,13 @@ def drive_start_wake(
 def drive_close_wake(
     body: CloseWakeBody, service: Annotated[MockRunnerService, Depends(get_service)]
 ) -> dict[str, Any]:
-    return service.close_wake(body.conversation_id, version=body.version, wake_id=body.wake_id, outcome=body.outcome)
+    return service.close_wake(
+        body.conversation_id,
+        version=body.version,
+        wake_id=body.wake_id,
+        outcome=body.outcome,
+        notes=body.model_dump(include={"notes_revision"}, exclude_unset=True),
+    )
 
 
 @drive_router.post("/ship-turns")
