@@ -23,7 +23,7 @@ from blizzard_mock.claude_session import (
 )
 from blizzard_mock.harness.engine import ITranscriptWriter, RunResult
 from blizzard_mock.harness.facades._text import render_ask_text
-from blizzard_mock.harness.facades._usage import MOCK_MODEL, synthesize_usage_tokens
+from blizzard_mock.harness.facades._usage import MOCK_MODEL, NO_USAGE, synthesize_usage_tokens
 from blizzard_mock.setting_names import RUNNER_TRANSCRIPTS_ROOT
 
 #: Env var also read by the real runner; writer and reader must agree on this
@@ -42,6 +42,28 @@ def transcripts_root(env: Mapping[str, str], *, fence_dir: Path) -> Path:
     if override:
         return Path(override)
     return fence_dir / ".blizzard-mock-harness" / "transcripts"
+
+
+def restricted_transcripts_root(env: Mapping[str, str], *, fence_dir: Path) -> Path:
+    """Where a restricted turn's transcript goes: a sentinel's environment carries ``CLAUDE_CONFIG_DIR``, whose
+    ``projects`` the real CLI writes to, and the override only when the runner is told to pass it."""
+    config_dir = env.get("CLAUDE_CONFIG_DIR")
+    if config_dir and not RUNNER_TRANSCRIPTS_ROOT.read(env):
+        return Path(config_dir) / "projects"
+    return transcripts_root(env, fence_dir=fence_dir)
+
+
+def new_tool_use_id() -> str:
+    return f"toolu_{uuid.uuid4().hex}"
+
+
+def usage_limit_text(resets_at: str = "5:40pm (America/Chicago)") -> str:
+    return f"You've hit your session limit · resets {resets_at}"
+
+
+def provider_refusal_message(text: str) -> dict[str, object]:
+    """The assistant message the CLI makes itself when the provider refuses a turn."""
+    return assistant_message([text_block(text)], model="<synthetic>", usage=NO_USAGE)
 
 
 class ClaudeTranscriptWriter:
@@ -69,7 +91,7 @@ class ClaudeTranscriptWriter:
         self._append("assistant", assistant_message([text_block(text)], model=MOCK_MODEL, usage=usage))
 
     def record_tool_call(self, name: str, tool_input: Mapping[str, object]) -> str:
-        tool_use_id = f"toolu_{uuid.uuid4().hex}"
+        tool_use_id = new_tool_use_id()
         # A smaller mid-turn usage figure than the closing text turn (`_usage.py`'s
         # lower bases).
         usage = synthesize_usage_tokens(name, base_input=50, base_output=10)

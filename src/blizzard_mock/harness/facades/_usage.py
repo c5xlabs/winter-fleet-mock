@@ -25,6 +25,13 @@ _CACHE_CREATE_RATE_USD = 3.75e-6
 _CACHE_READ_TOKENS = 500
 _CACHE_CREATE_TOKENS = 20
 
+NO_USAGE: Mapping[str, int] = {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+}
+
 
 def synthesize_usage_tokens(text: str, *, base_input: int = 200, base_output: int = 50) -> dict[str, int]:
     """Token counts for ``text``, scaled by its length off the given bases.

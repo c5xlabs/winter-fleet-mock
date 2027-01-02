@@ -20,7 +20,11 @@ from blizzard_mock.harness.engine import FenceError, RunResult, acquired_worktre
 from blizzard_mock.harness.facades import _common
 from blizzard_mock.harness.facades._hooks import build_hook_runner
 from blizzard_mock.harness.facades._text import render_ask_text
-from blizzard_mock.harness.facades._transcript import ClaudeTranscriptWriter, transcripts_root
+from blizzard_mock.harness.facades._transcript import (
+    ClaudeTranscriptWriter,
+    restricted_transcripts_root,
+    transcripts_root,
+)
 from blizzard_mock.harness.facades._usage import MOCK_MODEL, synthesize_cost_usd, synthesize_usage_tokens
 
 _USAGE = """\
@@ -83,25 +87,35 @@ class ClaudeCodeWire:
         text = render_ask_text(result) if result.subtype == "ask" else result.text
         if self._format not in ("json", _STREAM_JSON):
             return f"{text}\n"
-        envelope = self._envelope(result, text)
+        end = json.dumps(self._envelope(result, text)) + "\n"
         if self._format == "json" or not text:
-            return json.dumps(envelope) + "\n"
-        message = {
-            "type": "assistant",
-            "message": {"model": MOCK_MODEL, "role": "assistant", "content": [{"type": "text", "text": text}]},
-            "parent_tool_use_id": None,
-            "session_id": result.session_id,
-        }
-        return json.dumps(message) + "\n" + json.dumps(envelope) + "\n"
+            return end
+        message = {"model": MOCK_MODEL, "role": "assistant", "content": [{"type": "text", "text": text}]}
+        return (self.render_event("assistant", message, session_id=result.session_id) or "") + end
+
+    def render_event(
+        self, kind: str, message: Mapping[str, object], *, session_id: str, extra: Mapping[str, object] | None = None
+    ) -> str | None:
+        """One message as its event; only a stream has them."""
+        if self._format != _STREAM_JSON:
+            return None
+        event = {"type": kind, "message": message, "parent_tool_use_id": None, "session_id": session_id}
+        return json.dumps({**event, **(extra or {})}) + "\n"
+
+    def render_end(self, result: RunResult, *, usage: dict[str, int]) -> str:
+        """The close of a turn whose messages were already rendered, charged ``usage``."""
+        if self._format == "text":
+            return f"{result.text}\n"
+        return json.dumps(self._envelope(result, result.text, usage)) + "\n"
 
     @staticmethod
-    def _envelope(result: RunResult, text: str) -> dict[str, object]:
+    def _envelope(result: RunResult, text: str, usage: dict[str, int] | None = None) -> dict[str, object]:
         # Claude Code has no "ask" result subtype; a parked worker simply ends its
         # turn successfully, the ask riding the result text.
         subtype = "success" if result.subtype == "ask" else result.subtype
         # A realistic `usage` + `total_cost_usd` (blizzard epic #57): deterministic,
         # not tied to any real pricing (`_usage.py`).
-        usage = synthesize_usage_tokens(text)
+        usage = synthesize_usage_tokens(text) if usage is None else usage
         envelope: dict[str, object] = {
             "type": "result",
             "subtype": subtype,
@@ -191,17 +205,25 @@ def main(argv: list[str] | None = None) -> None:
     is_resume = args.resume is not None
     session_id = args.resume if is_resume else args.session_id
     if args.strict_mcp_config or args.tools is not None:
+        from ._claude_script import ScriptError
         from ._claude_tools import run_turn
 
+        cwd = Path.cwd()
+        session_id = session_id or str(uuid.uuid4())
         try:
-            assert_fenced()
+            assert_fenced(cwd)
+            root = restricted_transcripts_root(os.environ, fence_dir=fence_base_dir(cwd))
+            writer = ClaudeTranscriptWriter(session_id=session_id, root=root, cwd=cwd)
+            code = asyncio.run(
+                run_turn(wire, session_id, script, args.tools, args.allowedTools, args.mcp_config, writer)
+            )
         except FenceError as exc:
             print(str(exc), file=sys.stderr)
             raise SystemExit(_common.FENCE_EXIT_CODE) from exc
-        session_id = session_id or str(uuid.uuid4())
-        text = asyncio.run(run_turn(wire, session_id, script, args.tools, args.allowedTools, args.mcp_config))
-        sys.stdout.write(wire.render(RunResult(session_id=session_id, text=text)))
-        return
+        except ScriptError as exc:
+            print(str(exc), file=sys.stderr)
+            raise SystemExit(1) from exc
+        raise SystemExit(code)
     # Resolved once and shared: a second, independent resolution could disagree with
     # the first about which worktree this run acquired.
     env: Mapping[str, str] = os.environ

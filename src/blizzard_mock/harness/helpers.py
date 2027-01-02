@@ -128,24 +128,18 @@ def usage_limited(*, resets_at: str = "5:40pm (America/Chicago)") -> None:
     true``, ``error: "rate_limit"``) in place of a turn's own reply. The runner's
     classifier reads this record alone, never the ordinary envelope this call still
     ends the turn with. Claude-Code-only; :func:`usage_limit_error` is OpenCode's own."""
-    from blizzard_mock.harness.facades._transcript import ClaudeTranscriptWriter
+    from blizzard_mock.harness.facades._transcript import (
+        ClaudeTranscriptWriter,
+        provider_refusal_message,
+        usage_limit_text,
+    )
 
     ctx = current_context()
     if not isinstance(ctx.transcript, ClaudeTranscriptWriter):
         raise RuntimeError("usage_limited() is Claude-Code-only — no Claude transcript writer is wired")
-    text = f"You've hit your session limit · resets {resets_at}"
     ctx.transcript.record_raw(
         "assistant",
-        {
-            "model": "<synthetic>",
-            "usage": {
-                "input_tokens": 0,
-                "output_tokens": 0,
-                "cache_read_input_tokens": 0,
-                "cache_creation_input_tokens": 0,
-            },
-            "content": [{"type": "text", "text": text}],
-        },
+        provider_refusal_message(usage_limit_text(resets_at)),
         extra={"isApiErrorMessage": True, "error": "rate_limit"},
     )
     ctx.result = RunResult(session_id=ctx.session.session_id, subtype="success", text="")
