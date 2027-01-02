@@ -42,6 +42,7 @@ from blizzard_mock.mock_runner.domain.models import (
     ReportExternalUsageBody,
     ReportExternalUsageMissBody,
     ResumeBody,
+    ShipTurnsBody,
     StartWakeBody,
     TakeSentinelBody,
     UploadMarkIconBody,
@@ -136,6 +137,19 @@ def drive_close_wake(
     body: CloseWakeBody, service: Annotated[MockRunnerService, Depends(get_service)]
 ) -> dict[str, Any]:
     return service.close_wake(body.conversation_id, version=body.version, wake_id=body.wake_id, outcome=body.outcome)
+
+
+@drive_router.post("/ship-turns")
+def drive_ship_turns(
+    body: ShipTurnsBody, service: Annotated[MockRunnerService, Depends(get_service)]
+) -> dict[str, Any]:
+    return service.ship_turns(
+        body.conversation_id,
+        version=body.version,
+        from_seq=body.from_seq,
+        turns=body.turns,
+        context_tokens=body.context_tokens,
+    )
 
 
 @drive_router.post("/end-conversation")

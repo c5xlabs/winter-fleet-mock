@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import replace
 from typing import Any
 
 from blizzard_mock.clock import Clock
@@ -141,7 +142,7 @@ class MockRunnerService:
         return self._observed(status, body)
 
     def take_sentinel(self, *, harnesses: list[dict[str, Any]] | None, counted_free: bool) -> dict[str, Any]:
-        """Ask for one conversation, and hold the one answered."""
+        """Ask for one conversation, and hold the one answered. Its token is in the answer alone."""
         self._apply_delay(None)
         status, body = self._gw.take_sentinel(
             {"harnesses": DEFAULT_CAPABILITIES if harnesses is None else harnesses, "counted_free": counted_free}
@@ -196,6 +197,40 @@ class MockRunnerService:
             held.wake_id = body["next"]["wake_id"]
         return self._observed(status, body)
 
+    def ship_turns(
+        self,
+        conversation_id: str,
+        *,
+        version: int | None,
+        from_seq: int | None,
+        turns: list[dict[str, Any]] | None,
+        context_tokens: int | None,
+    ) -> dict[str, Any]:
+        """Ship turns, and hold the place the hub says to ship from next."""
+        self._apply_delay(None)
+        lease = self._lease(conversation_id, version=version)
+        if lease is None:
+            return self._not_taken(conversation_id)
+        if turns is None:
+            turns = [
+                {
+                    **_placeholder_turn(self._clock.now().isoformat()),
+                    "wake_id": lease.wake_id or "wk_none",
+                    "call_ids": [],
+                }
+            ]
+        sent = {
+            "version": lease.version,
+            "from_seq": lease.next_seq if from_seq is None else from_seq,
+            "turns": turns,
+            "context_tokens": context_tokens,
+        }
+        status, body = self._gw.ship_turns(conversation_id, sent)
+        held = self._conversations.get(conversation_id)
+        if status == 200 and held is not None:
+            held.next_seq = body["next_seq"]
+        return self._observed(status, body)
+
     def end_conversation(
         self, conversation_id: str, *, version: int | None, cause: str, detail: str | None
     ) -> dict[str, Any]:
@@ -213,9 +248,7 @@ class MockRunnerService:
         neither."""
         held = self._conversations.get(conversation_id)
         if held is not None:
-            return HeldConversation(
-                version=held.version if version is None else version, wake_id=wake_id or held.wake_id
-            )
+            return replace(held, version=held.version if version is None else version, wake_id=wake_id or held.wake_id)
         return None if version is None else HeldConversation(version=version, wake_id=wake_id or "")
 
     @staticmethod

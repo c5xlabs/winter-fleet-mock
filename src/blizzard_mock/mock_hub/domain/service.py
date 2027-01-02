@@ -7,12 +7,10 @@ are consulted here; transport-edge levers live in the middleware.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import random
 import re
 import secrets
-import string
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -26,6 +24,7 @@ from blizzard_mock.ids import HOST_PREFIX, PROJECT_PREFIX, RUNNER_PREFIX, TENANT
 from blizzard_mock.levers import ILeverStore
 from blizzard_mock.mock_hub.domain import matching, shell
 from blizzard_mock.mock_hub.domain import version as own_version
+from blizzard_mock.mock_hub.domain.agent_tokens import mint_agent_token, token_digest
 from blizzard_mock.mock_hub.domain.levers import HubLever
 from blizzard_mock.mock_hub.domain.marks import InvalidMark, Mark, icon_digest, stated_mark
 from blizzard_mock.mock_hub.domain.models import (
@@ -1046,13 +1045,13 @@ class MockHubService:
             grant.expires_at = expires_at
             self._state.put_chunk(chunk)
             return {"expires_at": expires_at.isoformat()}
-        token = "wfw_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(49))
+        token = mint_agent_token()
         tenant_id = self._added(runner_id).tenant_id
         chunk.hub_access_grant = StepGrant(
             route_id=chunk.route_id,
             transition_count=len(chunk.history),
             tenant_id=tenant_id,
-            digest=hashlib.sha256(token.encode()).hexdigest(),
+            digest=token_digest(token),
             expires_at=expires_at,
         )
         self._state.put_chunk(chunk)
@@ -1063,26 +1062,39 @@ class MockHubService:
             "expires_at": expires_at.isoformat(),
         }
 
-    def step_identity(self, token: str, *, current: str | None, legacy: str | None) -> MeView | None:
+    def agent_identity(self, token: str, *, current: str | None, legacy: str | None) -> MeView | None:
+        """Whom a step's or a sentinel's conversation's ``token`` speaks for now; ``None`` when it does not work."""
+        step = self._step_identity(token, current=current, legacy=legacy)
+        if step is not None:
+            return step
+        sentinel_id = self._sentinel_of(token)
+        if sentinel_id is None:
+            return None
+        tenant_id = self.sentinels.tenant_of(sentinel_id)
+        return self._agent_view(f"sentinel:{sentinel_id}", tenant_id, current=current, legacy=legacy)
+
+    def _step_identity(self, token: str, *, current: str | None, legacy: str | None) -> MeView | None:
         if not self._fleet_flags().get("agent-access"):
             return None
-        digest = hashlib.sha256(token.encode()).hexdigest()
+        digest = token_digest(token)
         for chunk in self._state.list_chunks():
             grant = chunk.visit_grant()
             if grant is None or not secrets.compare_digest(grant.digest, digest):
                 continue
             if self._clock.now() >= grant.expires_at:
                 return None
-            tenant = self._tenant(grant.tenant_id)
-            agent = f"agent:{chunk.chunk_id}"
-            return MeView(
-                user_id=agent,
-                username=agent,
-                display_name=agent,
-                role="pending" if all(not name or name == tenant.tenant_id for name in (current, legacy)) else None,
-                tenants=[MeTenantView(tenant_id=tenant.tenant_id, name=tenant.name, role="pending")],
-            )
+            return self._agent_view(f"agent:{chunk.chunk_id}", grant.tenant_id, current=current, legacy=legacy)
         return None
+
+    def _agent_view(self, agent: str, tenant_id: str, *, current: str | None, legacy: str | None) -> MeView:
+        tenant = self._tenant(tenant_id)
+        return MeView(
+            user_id=agent,
+            username=agent,
+            display_name=agent,
+            role="pending" if all(not name or name == tenant.tenant_id for name in (current, legacy)) else None,
+            tenants=[MeTenantView(tenant_id=tenant.tenant_id, name=tenant.name, role="pending")],
+        )
 
     def rekey_route_token(
         self, chunk_id: str, *, runner_id: str, expected_route_id: str | None = None
@@ -2267,6 +2279,13 @@ class MockHubService:
             raise SentinelRefusal(
                 404, "flag-off", "Not available yet", "not available yet: it is behind the flag sentinels, which is off"
             )
+
+    def conversation_token_works(self, token: str) -> bool:
+        """Whether ``token`` is a sentinel's conversation's credential now; none is while the flag is off."""
+        return self._sentinel_of(token) is not None
+
+    def _sentinel_of(self, token: str) -> str | None:
+        return self.sentinels.sentinel_for_token(token) if self._fleet_flags().get("sentinels") else None
 
     def calling_runner(self, runner_id: str) -> RunnerRow:
         """The row of a runner whose token was resolved."""

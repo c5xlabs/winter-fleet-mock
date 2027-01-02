@@ -192,6 +192,9 @@ class HttpxHubGateway:
     def close_wake(self, conversation_id: str, *, wake_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return self._post(f"{_API}/sentinels/conversations/{conversation_id}/wakes/{wake_id}/closed", body)
 
+    def ship_turns(self, conversation_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self._post(f"{_API}/sentinels/conversations/{conversation_id}/turns", body)
+
     def end_conversation(self, conversation_id: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return self._post(f"{_API}/sentinels/conversations/{conversation_id}/end", body)
 
